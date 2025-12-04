@@ -1,8 +1,21 @@
 import google.generativeai as genai
+import os
+from dotenv import load_dotenv
+
 
 class ChatbotModel:
     def __init__(self):
-        self.api_key = "AIzaSyAsjJ-ACrixLjNpkpZU5bmaMtgr4tBYGVI"
+        # Tải biến môi trường từ file .env
+        load_dotenv()
+
+        # Lấy API key từ biến môi trường
+        self.api_key = os.getenv("GOOGLE_API_KEY")
+
+        if not self.api_key:
+            raise ValueError(
+                "Không tìm thấy GOOGLE_API_KEY. Vui lòng tạo file .env và thêm GOOGLE_API_KEY vào"
+            )
+
         self.model = None
         self.chat = None
         self.api_ready = False
@@ -14,7 +27,7 @@ class ChatbotModel:
         try:
             genai.configure(api_key=self.api_key)
             # Dùng gemini-2.5-flash (nhanh nhất, miễn phí)
-            self.model = genai.GenerativeModel('gemini-2.5-flash')
+            self.model = genai.GenerativeModel("gemini-2.5-flash")
             self.chat = self.model.start_chat(history=[])
             self.api_ready = True
         except Exception as e:

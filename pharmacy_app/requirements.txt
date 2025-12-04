@@ -1,5 +1,12 @@
-Pillow
-google-generativeai
-tkcalendar
-bcrypt
-pyinstaller
+# Core dependencies
+Pillow>=10.0.0
+google-generativeai>=0.3.0
+tkcalendar>=1.6.0
+bcrypt>=4.0.0
+python-dotenv>=1.0.0
+
+# Data visualization
+matplotlib>=3.7.0
+
+# Build tool (optional - for creating executable)
+pyinstaller>=5.0.0

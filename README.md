@@ -57,10 +57,6 @@ Dự án được phát triển dựa trên các công nghệ tin cậy:
 
 1. **Sao chép mã nguồn về máy:**
 
-   ```bash
-   git clone https://github.com/ntd103/phamarcy-python-app.git
-   cd phamarcy-python-app
-   ```
 
 2. **Cài đặt các thư viện phụ thuộc:**
 
