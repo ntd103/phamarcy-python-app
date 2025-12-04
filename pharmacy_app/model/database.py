@@ -1,9 +1,12 @@
 import sqlite3
 import bcrypt
+import utils
 
 def create_connection():
     """Kết nối hoặc tạo file database"""
-    conn = sqlite3.connect("pharmacy.db")
+    db_path = utils.get_base_path("pharmacy.db")
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
     return conn
 
 
@@ -108,105 +111,197 @@ def create_tables():
         )
     ''')
 
-    # ===== BẢNG BỆNH NHÂN =====
+    # ===== BẢNG BỆNH NHÂN (BenhNhan) =====
     cursor.execute('''
-        CREATE TABLE IF NOT EXISTS Patients (
+        CREATE TABLE IF NOT EXISTS BenhNhan (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            dob TEXT,
-            gender TEXT,
-            phone TEXT,
-            address TEXT
+            ten_benh_nhan TEXT NOT NULL,
+            ngay_sinh TEXT,
+            gioi_tinh TEXT,
+            so_dien_thoai TEXT,
+            dia_chi TEXT,
+            diem_tich_luy INTEGER DEFAULT 0
         )
     ''')
 
-    # ===== BẢNG ĐƠN THUỐC =====
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS Prescriptions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            patient_id INTEGER,
-            doctor TEXT,
-            diagnosis TEXT,
-            note TEXT,
-            created_at TEXT DEFAULT (datetime('now')),
-            FOREIGN KEY(patient_id) REFERENCES Patients(id)
-        )
-    ''')
-
-    # ===== BẢNG CHI TIẾT ĐƠN THUỐC =====
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS PrescriptionItems (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            prescription_id INTEGER NOT NULL,
-            drug_id INTEGER NOT NULL,
-            dosage TEXT,
-            quantity INTEGER NOT NULL,
-            instruction TEXT,
-            FOREIGN KEY(prescription_id) REFERENCES Prescriptions(id),
-            FOREIGN KEY(drug_id) REFERENCES Thuoc(id)
-        )
-    ''')
-
-    # ===== BẢNG LÔ THUỐC (DRUG BATCHES) =====
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS DrugBatches (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            drug_id INTEGER NOT NULL,
-            batch_number TEXT,
-            quantity INTEGER NOT NULL DEFAULT 0,
-            expiry_date TEXT NOT NULL,
-            import_date TEXT DEFAULT (datetime('now')),
-            FOREIGN KEY(drug_id) REFERENCES Thuoc(id)
-        )
-    ''')
-
-    # ===== BẢNG HÓA ĐƠN BÁN HÀNG =====
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS Invoices (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            patient_id INTEGER,
-            cashier TEXT,
-            total REAL NOT NULL,
-            note TEXT,
-            created_at TEXT DEFAULT (datetime('now')),
-            FOREIGN KEY(patient_id) REFERENCES Patients(id)
-        )
-    ''')
-
-    # ===== BẢNG CHI TIẾT HÓA ĐƠN =====
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS InvoiceItems (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            invoice_id INTEGER NOT NULL,
-            drug_id INTEGER NOT NULL,
-            quantity INTEGER NOT NULL,
-            price REAL NOT NULL,
-            FOREIGN KEY(invoice_id) REFERENCES Invoices(id),
-            FOREIGN KEY(drug_id) REFERENCES Thuoc(id)
-        )
-    ''')
-
-    # ===== MIGRATION: Bổ sung cột cho bảng Invoices nếu thiếu =====
+    # MIGRATION: Patients -> BenhNhan
     try:
-        cursor.execute("PRAGMA table_info('Invoices')")
-        cols = {row[1] for row in cursor.fetchall()}  # row[1] = name
-        add_cols = []
-        if 'discount_percent' not in cols:
-            add_cols.append("ALTER TABLE Invoices ADD COLUMN discount_percent REAL DEFAULT 0")
-        if 'tax_percent' not in cols:
-            add_cols.append("ALTER TABLE Invoices ADD COLUMN tax_percent REAL DEFAULT 0")
-        if 'subtotal' not in cols:
-            add_cols.append("ALTER TABLE Invoices ADD COLUMN subtotal REAL DEFAULT 0")
-        if 'cash' not in cols:
-            add_cols.append("ALTER TABLE Invoices ADD COLUMN cash REAL")
-        if 'change' not in cols:
-            add_cols.append("ALTER TABLE Invoices ADD COLUMN change REAL")
-        if 'grand_total' not in cols:
-            add_cols.append("ALTER TABLE Invoices ADD COLUMN grand_total REAL")
-        for sql in add_cols:
-            cursor.execute(sql)
-    except Exception:
-        pass
+        cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='Patients'")
+        if cursor.fetchone():
+            print("Đang chuyển đổi dữ liệu từ Patients sang BenhNhan...")
+            # Copy data
+            cursor.execute('''
+                INSERT INTO BenhNhan (id, ten_benh_nhan, ngay_sinh, gioi_tinh, so_dien_thoai, dia_chi, diem_tich_luy)
+                SELECT id, name, dob, gender, phone, address, points FROM Patients
+            ''')
+            # Rename old table to backup
+            cursor.execute("ALTER TABLE Patients RENAME TO Patients_backup")
+            print("Đã chuyển đổi xong Patients -> BenhNhan")
+    except Exception as e:
+        print(f"Lỗi migration Patients: {e}")
+
+    # ===== BẢNG ĐƠN THUỐC (DonThuoc) =====
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS DonThuoc (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            benh_nhan_id INTEGER,
+            bac_si TEXT,
+            chan_doan TEXT,
+            ghi_chu TEXT,
+            ngay_tao TEXT DEFAULT (datetime('now')),
+            FOREIGN KEY(benh_nhan_id) REFERENCES BenhNhan(id)
+        )
+    ''')
+
+    # MIGRATION: Prescriptions -> DonThuoc
+    try:
+        cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='Prescriptions'")
+        if cursor.fetchone():
+            print("Đang chuyển đổi dữ liệu từ Prescriptions sang DonThuoc...")
+            cursor.execute('''
+                INSERT INTO DonThuoc (id, benh_nhan_id, bac_si, chan_doan, ghi_chu, ngay_tao)
+                SELECT id, patient_id, doctor, diagnosis, note, created_at FROM Prescriptions
+            ''')
+            cursor.execute("ALTER TABLE Prescriptions RENAME TO Prescriptions_backup")
+    except Exception as e:
+        print(f"Lỗi migration Prescriptions: {e}")
+
+    # ===== BẢNG CHI TIẾT ĐƠN THUỐC (ChiTietDonThuoc) =====
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS ChiTietDonThuoc (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            don_thuoc_id INTEGER NOT NULL,
+            thuoc_id INTEGER NOT NULL,
+            lieu_luong TEXT,
+            so_luong INTEGER NOT NULL,
+            huong_dan TEXT,
+            FOREIGN KEY(don_thuoc_id) REFERENCES DonThuoc(id),
+            FOREIGN KEY(thuoc_id) REFERENCES Thuoc(id)
+        )
+    ''')
+    
+    # MIGRATION: PrescriptionItems -> ChiTietDonThuoc
+    try:
+        cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='PrescriptionItems'")
+        if cursor.fetchone():
+            print("Đang chuyển đổi dữ liệu từ PrescriptionItems sang ChiTietDonThuoc...")
+            cursor.execute('''
+                INSERT INTO ChiTietDonThuoc (id, don_thuoc_id, thuoc_id, lieu_luong, so_luong, huong_dan)
+                SELECT id, prescription_id, drug_id, dosage, quantity, instruction FROM PrescriptionItems
+            ''')
+            cursor.execute("ALTER TABLE PrescriptionItems RENAME TO PrescriptionItems_backup")
+    except Exception as e:
+        print(f"Lỗi migration PrescriptionItems: {e}")
+
+    # ===== BẢNG LÔ THUỐC (LoThuoc) =====
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS LoThuoc (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            thuoc_id INTEGER NOT NULL,
+            so_lo TEXT,
+            so_luong INTEGER NOT NULL DEFAULT 0,
+            han_su_dung TEXT NOT NULL,
+            ngay_nhap TEXT DEFAULT (datetime('now')),
+            FOREIGN KEY(thuoc_id) REFERENCES Thuoc(id)
+        )
+    ''')
+
+    # MIGRATION: DrugBatches -> LoThuoc
+    try:
+        cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='DrugBatches'")
+        if cursor.fetchone():
+            print("Đang chuyển đổi dữ liệu từ DrugBatches sang LoThuoc...")
+            cursor.execute('''
+                INSERT INTO LoThuoc (id, thuoc_id, so_lo, so_luong, han_su_dung, ngay_nhap)
+                SELECT id, drug_id, batch_number, quantity, expiry_date, import_date FROM DrugBatches
+            ''')
+            cursor.execute("ALTER TABLE DrugBatches RENAME TO DrugBatches_backup")
+    except Exception as e:
+        print(f"Lỗi migration DrugBatches: {e}")
+
+    # ===== BẢNG HÓA ĐƠN (HoaDon) =====
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS HoaDon (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            benh_nhan_id INTEGER,
+            thu_ngan TEXT,
+            tong_tien REAL NOT NULL,
+            ghi_chu TEXT,
+            ngay_tao TEXT DEFAULT (datetime('now', 'localtime')),
+            giam_gia_percent REAL DEFAULT 0,
+            thue_percent REAL DEFAULT 0,
+            thanh_tien REAL DEFAULT 0,
+            tien_khach_dua REAL,
+            tien_thua REAL,
+            tong_thanh_toan REAL,
+            FOREIGN KEY(benh_nhan_id) REFERENCES BenhNhan(id)
+        )
+    ''')
+
+    # MIGRATION: Invoices -> HoaDon
+    try:
+        cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='Invoices'")
+        if cursor.fetchone():
+            print("Đang chuyển đổi dữ liệu từ Invoices sang HoaDon...")
+            # Cần map các cột cũ sang mới
+            # total -> tong_tien (hoặc tong_thanh_toan tùy logic cũ, ở đây total cũ là grand_total)
+            # grand_total -> tong_thanh_toan
+            # subtotal -> thanh_tien
+            # cash -> tien_khach_dua
+            # change -> tien_thua
+            # discount_percent -> giam_gia_percent
+            # tax_percent -> thue_percent
+            # cashier -> thu_ngan
+            # patient_id -> benh_nhan_id
+            # note -> ghi_chu
+            # created_at -> ngay_tao
+            
+            # Kiểm tra xem Invoices có các cột mới (do migration cũ) chưa
+            cursor.execute("PRAGMA table_info('Invoices')")
+            cols = {row[1] for row in cursor.fetchall()}
+            
+            # Xây dựng câu query dynamic hoặc giả định đã chạy migration cũ
+            # Giả định migration cũ trong file database.py đã chạy, nên Invoices có đủ cột
+            
+            cursor.execute('''
+                INSERT INTO HoaDon (
+                    id, benh_nhan_id, thu_ngan, tong_tien, ghi_chu, ngay_tao,
+                    giam_gia_percent, thue_percent, thanh_tien, tien_khach_dua, tien_thua, tong_thanh_toan
+                )
+                SELECT 
+                    id, patient_id, cashier, total, note, created_at,
+                    discount_percent, tax_percent, subtotal, cash, change, grand_total
+                FROM Invoices
+            ''')
+            cursor.execute("ALTER TABLE Invoices RENAME TO Invoices_backup")
+    except Exception as e:
+        print(f"Lỗi migration Invoices: {e}")
+
+    # ===== BẢNG CHI TIẾT HÓA ĐƠN (ChiTietHoaDon) =====
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS ChiTietHoaDon (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            hoa_don_id INTEGER NOT NULL,
+            thuoc_id INTEGER NOT NULL,
+            so_luong INTEGER NOT NULL,
+            don_gia REAL NOT NULL,
+            FOREIGN KEY(hoa_don_id) REFERENCES HoaDon(id),
+            FOREIGN KEY(thuoc_id) REFERENCES Thuoc(id)
+        )
+    ''')
+
+    # MIGRATION: InvoiceItems -> ChiTietHoaDon
+    try:
+        cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='InvoiceItems'")
+        if cursor.fetchone():
+            print("Đang chuyển đổi dữ liệu từ InvoiceItems sang ChiTietHoaDon...")
+            cursor.execute('''
+                INSERT INTO ChiTietHoaDon (id, hoa_don_id, thuoc_id, so_luong, don_gia)
+                SELECT id, invoice_id, drug_id, quantity, price FROM InvoiceItems
+            ''')
+            cursor.execute("ALTER TABLE InvoiceItems RENAME TO InvoiceItems_backup")
+    except Exception as e:
+        print(f"Lỗi migration InvoiceItems: {e}")
 
     # ===== SEED DỮ LIỆU MẪU KHI TRỐNG =====
     # Loại dược phẩm
@@ -315,16 +410,16 @@ def create_tables():
     except Exception:
         pass
 
-    # Bệnh nhân
+    # Bệnh nhân (BenhNhan)
     try:
-        cursor.execute("SELECT COUNT(*) FROM Patients")
+        cursor.execute("SELECT COUNT(*) FROM BenhNhan")
         if (cursor.fetchone() or [0])[0] == 0:
             patients = [
                 ("Nguyễn Văn A", "1990-01-01", "Nam", "0901234567", "Hà Nội"),
                 ("Trần Thị B", "1995-05-12", "Nữ", "0912345678", "TP.HCM"),
             ]
             cursor.executemany(
-                "INSERT INTO Patients (name, dob, gender, phone, address) VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO BenhNhan (ten_benh_nhan, ngay_sinh, gioi_tinh, so_dien_thoai, dia_chi) VALUES (?, ?, ?, ?, ?)",
                 patients,
             )
     except Exception:
@@ -374,11 +469,165 @@ def create_tables():
     except Exception:
         pass
 
+    # ===== MIGRATION: THÊM CỘT MỚI (AUDIT & FEFO) =====
+    migrate_schema(cursor)
+
+    # ===== VIEWS & TRIGGERS =====
+    create_views_and_triggers(cursor)
+
     conn.commit()
     conn.close()
     print("Database và các bảng đã được tạo thành công!")
+
+def create_views_and_triggers(cursor):
+    """
+    Tạo các Views và Triggers hỗ trợ báo cáo và audit.
+    """
+    print("Đang kiểm tra và cập nhật Views/Triggers...")
+
+    # --- VIEWS ---
     
+    # 1. View: Thuốc với tổng tồn kho và hạn sử dụng sớm nhất (FEFO)
+    cursor.execute('''
+        CREATE VIEW IF NOT EXISTS vw_drugs_with_stock AS
+        SELECT
+            d.id,
+            d.ten_thuoc AS name,
+            d.ham_luong AS strength,
+            d.hang_san_xuat AS manufacturer,
+            d.gia_ban AS selling_price,
+            d.don_vi_ban AS selling_unit,
+            l.ten_loai_thuoc AS category_name,
+            n.ten_nha_cung_cap AS supplier_name,
+            COALESCE(SUM(CASE WHEN b.han_su_dung >= date('now') THEN b.so_luong ELSE 0 END), 0) AS total_stock,
+            MIN(CASE WHEN b.han_su_dung >= date('now') AND b.so_luong > 0 THEN b.han_su_dung ELSE NULL END) AS earliest_expiry,
+            d.mo_ta AS description
+        FROM Thuoc d
+        LEFT JOIN LoaiDuocPham l ON d.loai_duoc_pham_id = l.id
+        LEFT JOIN NhaCungCap n ON d.nha_cung_cap_id = n.id
+        LEFT JOIN LoThuoc b ON d.id = b.thuoc_id
+        GROUP BY d.id;
+    ''')
+
+    # 2. View: Lô thuốc sắp hết hạn (trong 90 ngày)
+    cursor.execute('''
+        CREATE VIEW IF NOT EXISTS vw_expiring_batches AS
+        SELECT
+            b.id AS batch_id,
+            b.so_lo AS batch_number,
+            b.han_su_dung AS expiry_date,
+            b.so_luong AS stock_quantity,
+            d.id AS drug_id,
+            d.ten_thuoc AS drug_name,
+            d.gia_ban AS selling_price,
+            CAST(julianday(b.han_su_dung) - julianday('now') AS INTEGER) AS days_until_expiry,
+            CASE
+                WHEN b.han_su_dung < date('now') THEN 'Đã hết hạn'
+                WHEN julianday(b.han_su_dung) - julianday('now') <= 30 THEN 'Sắp hết hạn (≤30 ngày)'
+                WHEN julianday(b.han_su_dung) - julianday('now') <= 60 THEN 'Cảnh báo (≤60 ngày)'
+                ELSE 'Cần theo dõi (≤90 ngày)'
+            END AS status
+        FROM LoThuoc b
+        JOIN Thuoc d ON b.thuoc_id = d.id
+        WHERE b.so_luong > 0
+          AND julianday(b.han_su_dung) - julianday('now') <= 90
+        ORDER BY b.han_su_dung ASC;
+    ''')
+
+    # 3. View: Thuốc tồn kho thấp (≤10)
+    cursor.execute('''
+        CREATE VIEW IF NOT EXISTS vw_low_stock_drugs AS
+        SELECT
+            d.id,
+            d.ten_thuoc AS name,
+            d.gia_ban AS selling_price,
+            l.ten_loai_thuoc AS category_name,
+            COALESCE(SUM(CASE WHEN b.han_su_dung >= date('now') THEN b.so_luong ELSE 0 END), 0) AS total_stock
+        FROM Thuoc d
+        LEFT JOIN LoaiDuocPham l ON d.loai_duoc_pham_id = l.id
+        LEFT JOIN LoThuoc b ON d.id = b.thuoc_id
+        GROUP BY d.id
+        HAVING total_stock <= 10
+        ORDER BY total_stock ASC;
+    ''')
+
+    # 4. View: Doanh thu theo ngày
+    cursor.execute('''
+        CREATE VIEW IF NOT EXISTS vw_daily_revenue AS
+        SELECT
+            date(ngay_tao) AS sale_date,
+            COUNT(*) AS total_invoices,
+            SUM(tong_thanh_toan) AS total_revenue,
+            ROUND(AVG(tong_thanh_toan), 0) AS avg_invoice_value
+        FROM HoaDon
+        GROUP BY date(ngay_tao)
+        ORDER BY sale_date DESC;
+    ''')
+
+    # --- TRIGGERS ---
     
+    triggers = [
+        ("trg_employees_updated_at", "NhanVien"),
+        ("trg_drugs_updated_at", "Thuoc"),
+        ("trg_patients_updated_at", "BenhNhan"),
+        ("trg_suppliers_updated_at", "NhaCungCap"),
+        ("trg_batches_updated_at", "LoThuoc"),
+    ]
+
+    for trg_name, table in triggers:
+        cursor.execute(f'''
+            CREATE TRIGGER IF NOT EXISTS {trg_name}
+            AFTER UPDATE ON {table}
+            BEGIN
+                UPDATE {table} SET ngay_cap_nhat = datetime('now') WHERE id = NEW.id;
+            END;
+        ''')
+
+
+def migrate_schema(cursor):
+    """
+    Tự động thêm các cột mới nếu chưa tồn tại (Audit Logs, FEFO).
+    Giữ nguyên tên tiếng Việt theo yêu cầu.
+    """
+    print("Đang kiểm tra và cập nhật schema...")
+    
+    # Danh sách các bảng cần thêm cột Audit (trang_thai, ngay_tao, ngay_cap_nhat)
+    audit_tables = ['Thuoc', 'NhanVien', 'BenhNhan', 'NhaCungCap', 'LoThuoc', 'HoaDon']
+    
+    for table in audit_tables:
+        try:
+            cursor.execute(f"PRAGMA table_info({table})")
+            columns = {row[1] for row in cursor.fetchall()}
+            
+            # 1. trang_thai (is_active) - Default 1 (Active)
+            if 'trang_thai' not in columns:
+                print(f"Thêm cột 'trang_thai' vào bảng {table}")
+                cursor.execute(f"ALTER TABLE {table} ADD COLUMN trang_thai INTEGER DEFAULT 1")
+                
+            # 2. ngay_tao (created_at) - Default NULL (update later if needed)
+            if 'ngay_tao' not in columns:
+                print(f"Thêm cột 'ngay_tao' vào bảng {table}")
+                cursor.execute(f"ALTER TABLE {table} ADD COLUMN ngay_tao TEXT DEFAULT NULL")
+                
+            # 3. ngay_cap_nhat (updated_at) - Default NULL
+            if 'ngay_cap_nhat' not in columns:
+                print(f"Thêm cột 'ngay_cap_nhat' vào bảng {table}")
+                cursor.execute(f"ALTER TABLE {table} ADD COLUMN ngay_cap_nhat TEXT DEFAULT NULL")
+                
+        except Exception as e:
+            print(f"Lỗi migration bảng {table}: {e}")
+
+    # Riêng bảng ChiTietHoaDon cần thêm lo_thuoc_id (Batch Tracking)
+    try:
+        cursor.execute("PRAGMA table_info(ChiTietHoaDon)")
+        columns = {row[1] for row in cursor.fetchall()}
+        
+        if 'lo_thuoc_id' not in columns:
+            print("Thêm cột 'lo_thuoc_id' vào bảng ChiTietHoaDon")
+            cursor.execute("ALTER TABLE ChiTietHoaDon ADD COLUMN lo_thuoc_id INTEGER REFERENCES LoThuoc(id)")
+            
+    except Exception as e:
+        print(f"Lỗi migration bảng ChiTietHoaDon: {e}")
 
 
 if __name__ == "__main__":

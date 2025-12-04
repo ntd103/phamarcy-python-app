@@ -9,7 +9,7 @@ class PrescriptionModel:
     # Header
     def tao_don(self, patient_id, doctor, diagnosis, note):
         self.cursor.execute(
-            "INSERT INTO Prescriptions (patient_id, doctor, diagnosis, note) VALUES (?, ?, ?, ?)",
+            "INSERT INTO DonThuoc (benh_nhan_id, bac_si, chan_doan, ghi_chu) VALUES (?, ?, ?, ?)",
             (patient_id, doctor, diagnosis, note)
         )
         self.conn.commit()
@@ -18,9 +18,9 @@ class PrescriptionModel:
     def danh_sach(self):
         self.cursor.execute(
             """
-            SELECT p.id, pt.name as patient_name, p.doctor, p.diagnosis, p.note, p.created_at
-            FROM Prescriptions p
-            LEFT JOIN Patients pt ON pt.id = p.patient_id
+            SELECT p.id, pt.ten_benh_nhan as patient_name, p.bac_si, p.chan_doan, p.ghi_chu, p.ngay_tao
+            FROM DonThuoc p
+            LEFT JOIN BenhNhan pt ON pt.id = p.benh_nhan_id
             ORDER BY p.id DESC
             """
         )
@@ -29,10 +29,10 @@ class PrescriptionModel:
     def danh_sach_theo_benh_nhan(self, patient_id):
         self.cursor.execute(
             """
-            SELECT p.id, pt.name as patient_name, p.doctor, p.diagnosis, p.note, p.created_at
-            FROM Prescriptions p
-            LEFT JOIN Patients pt ON pt.id = p.patient_id
-            WHERE p.patient_id=?
+            SELECT p.id, pt.ten_benh_nhan as patient_name, p.bac_si, p.chan_doan, p.ghi_chu, p.ngay_tao
+            FROM DonThuoc p
+            LEFT JOIN BenhNhan pt ON pt.id = p.benh_nhan_id
+            WHERE p.benh_nhan_id=?
             ORDER BY p.id DESC
             """,
             (patient_id,)
@@ -40,14 +40,14 @@ class PrescriptionModel:
         return self.cursor.fetchall()
 
     def xoa_don(self, id):
-        self.cursor.execute("DELETE FROM PrescriptionItems WHERE prescription_id=?", (id,))
-        self.cursor.execute("DELETE FROM Prescriptions WHERE id=?", (id,))
+        self.cursor.execute("DELETE FROM ChiTietDonThuoc WHERE don_thuoc_id=?", (id,))
+        self.cursor.execute("DELETE FROM DonThuoc WHERE id=?", (id,))
         self.conn.commit()
 
     # Items
     def them_dong(self, prescription_id, drug_id, dosage, quantity, instruction):
         self.cursor.execute(
-            "INSERT INTO PrescriptionItems (prescription_id, drug_id, dosage, quantity, instruction) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO ChiTietDonThuoc (don_thuoc_id, thuoc_id, lieu_luong, so_luong, huong_dan) VALUES (?, ?, ?, ?, ?)",
             (prescription_id, drug_id, dosage, quantity, instruction)
         )
         self.conn.commit()
@@ -55,10 +55,10 @@ class PrescriptionModel:
     def danh_sach_dong(self, prescription_id):
         self.cursor.execute(
             """
-            SELECT it.id, it.drug_id, t.ten_thuoc, it.dosage, it.quantity, it.instruction
-            FROM PrescriptionItems it
-            LEFT JOIN Thuoc t ON t.id = it.drug_id
-            WHERE it.prescription_id=?
+            SELECT it.id, it.thuoc_id, t.ten_thuoc, it.lieu_luong, it.so_luong, it.huong_dan
+            FROM ChiTietDonThuoc it
+            LEFT JOIN Thuoc t ON t.id = it.thuoc_id
+            WHERE it.don_thuoc_id=?
             ORDER BY it.id ASC
             """,
             (prescription_id,)
@@ -66,5 +66,5 @@ class PrescriptionModel:
         return self.cursor.fetchall()
 
     def xoa_dong(self, id):
-        self.cursor.execute("DELETE FROM PrescriptionItems WHERE id=?", (id,))
+        self.cursor.execute("DELETE FROM ChiTietDonThuoc WHERE id=?", (id,))
         self.conn.commit()

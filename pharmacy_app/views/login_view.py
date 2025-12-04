@@ -120,7 +120,9 @@ class LoginView:
         username = self.username.get().strip()
         password = self.password.get().strip()
 
-        user = self.controller.login(username, password)
+        from services.auth_service import AuthService
+        user = AuthService.login(username, password)
+        
         if not user:
             messagebox.showerror("Lỗi", "Tên đăng nhập hoặc mật khẩu không đúng!")
             return

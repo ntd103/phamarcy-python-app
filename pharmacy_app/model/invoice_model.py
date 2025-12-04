@@ -14,18 +14,26 @@ class InvoiceModel:
             grand_total = total
         if subtotal is None:
             subtotal = total
+        
+        # Tạo timestamp với múi giờ Việt Nam (UTC+7)
+        from datetime import datetime, timedelta
+        vietnam_time = datetime.utcnow() + timedelta(hours=7)
+        created_at = vietnam_time.strftime('%Y-%m-%d %H:%M:%S')
+        
         self.cursor.execute(
             """
-            INSERT INTO Invoices (
-                patient_id, cashier, total, note,
-                discount_percent, tax_percent, subtotal, cash, change, grand_total
+            INSERT INTO HoaDon (
+                benh_nhan_id, thu_ngan, tong_tien, ghi_chu,
+                giam_gia_percent, thue_percent, thanh_tien, tien_khach_dua, tien_thua, tong_thanh_toan,
+                ngay_tao
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 patient_id, cashier, grand_total, note,
                 float(discount_percent or 0), float(tax_percent or 0), float(subtotal or 0),
-                cash, change, float(grand_total or 0)
+                cash, change, float(grand_total or 0),
+                created_at
             )
         )
         self.conn.commit()
@@ -34,7 +42,7 @@ class InvoiceModel:
     def add_item(self, invoice_id, drug_id, quantity, price):
         self.cursor.execute(
             """
-            INSERT INTO InvoiceItems (invoice_id, drug_id, quantity, price)
+            INSERT INTO ChiTietHoaDon (hoa_don_id, thuoc_id, so_luong, don_gia)
             VALUES (?, ?, ?, ?)
             """,
             (invoice_id, drug_id, quantity, price)
@@ -44,8 +52,8 @@ class InvoiceModel:
     def list_invoices(self):
         self.cursor.execute(
             """
-            SELECT id, created_at, total, cashier, patient_id, note
-            FROM Invoices
+            SELECT id, ngay_tao, tong_tien, thu_ngan, benh_nhan_id, ghi_chu
+            FROM HoaDon
             ORDER BY id DESC
             """
         )
@@ -54,10 +62,10 @@ class InvoiceModel:
     def get_items(self, invoice_id):
         self.cursor.execute(
             """
-            SELECT ii.id, ii.drug_id, t.ten_thuoc, ii.quantity, ii.price, (ii.quantity * ii.price) as line_total
-            FROM InvoiceItems ii
-            LEFT JOIN Thuoc t ON t.id = ii.drug_id
-            WHERE ii.invoice_id = ?
+            SELECT ii.id, ii.thuoc_id, t.ten_thuoc, ii.so_luong, ii.don_gia, (ii.so_luong * ii.don_gia) as line_total
+            FROM ChiTietHoaDon ii
+            LEFT JOIN Thuoc t ON t.id = ii.thuoc_id
+            WHERE ii.hoa_don_id = ?
             ORDER BY ii.id ASC
             """,
             (invoice_id,)
@@ -67,7 +75,7 @@ class InvoiceModel:
     def get_sales_summary(self):
         """Lấy tổng doanh thu và số hóa đơn"""
         try:
-            self.cursor.execute("SELECT COUNT(*), COALESCE(SUM(grand_total),0) FROM Invoices")
+            self.cursor.execute("SELECT COUNT(*), COALESCE(SUM(tong_thanh_toan),0) FROM HoaDon")
             result = self.cursor.fetchone()
             return result if result else (0, 0.0)
         except Exception as e:
@@ -78,9 +86,9 @@ class InvoiceModel:
         """Lấy doanh thu theo ngày"""
         try:
             self.cursor.execute("""
-                SELECT substr(created_at,1,10) as d, COUNT(*), SUM(grand_total)
-                FROM Invoices
-                GROUP BY substr(created_at,1,10)
+                SELECT substr(ngay_tao,1,10) as d, COUNT(*), SUM(tong_thanh_toan)
+                FROM HoaDon
+                GROUP BY substr(ngay_tao,1,10)
                 ORDER BY d DESC
             """)
             return self.cursor.fetchall()
@@ -92,12 +100,32 @@ class InvoiceModel:
         """Lấy danh sách hóa đơn gần đây"""
         try:
             self.cursor.execute("""
-                SELECT id, created_at, grand_total, cashier
-                FROM Invoices
+                SELECT id, ngay_tao, tong_thanh_toan, thu_ngan
+                FROM HoaDon
                 ORDER BY id DESC
                 LIMIT ?
             """, (limit,))
             return self.cursor.fetchall()
         except Exception as e:
             print(f"Lỗi khi lấy hóa đơn gần đây: {e}")
+            return []
+
+    def get_top_selling_products_sql(self, limit=10):
+        """Lấy danh sách sản phẩm bán chạy bằng 1 câu query tối ưu"""
+        try:
+            self.cursor.execute("""
+                SELECT 
+                    t.id, 
+                    t.ten_thuoc, 
+                    SUM(ii.so_luong) as total_qty, 
+                    SUM(ii.so_luong * ii.don_gia) as total_revenue
+                FROM ChiTietHoaDon ii
+                JOIN Thuoc t ON t.id = ii.thuoc_id
+                GROUP BY t.id, t.ten_thuoc
+                ORDER BY total_qty DESC, total_revenue DESC
+                LIMIT ?
+            """, (limit,))
+            return self.cursor.fetchall()
+        except Exception as e:
+            print(f"Lỗi khi lấy top sản phẩm: {e}")
             return []

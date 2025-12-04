@@ -1,278 +1,441 @@
-"""Info section - Drug information lookup and management"""
 import tkinter as tk
 from tkinter import ttk, messagebox
-from datetime import datetime
-from .sales_base import SalesBase
+from controller.thuoc_controller import ThuocController
 from controller.loaiduocpham_controller import LoaiDuocPhamController
 from controller.nhacungcap_controller import NhaCungCapController
+from datetime import datetime
+from tkcalendar import DateEntry
 
 
-class InfoSection(SalesBase):
-    """Drug information display and management"""
-    
+class InfoSection:
     def __init__(self, parent, current_user=None):
-        super().__init__(parent, current_user)
-        self.info_search = tk.StringVar()
-        self.cat_filter_info = tk.StringVar()
-        
-    def build(self, host):
-        """Build info UI"""
-        box = tk.Frame(host)
-        box.pack(fill="both", expand=True)
-        
-        # Search bar
-        top = tk.Frame(box)
-        top.pack(fill="x", pady=(0,6))
-        ttk.Label(top, text="Tìm thuốc:").pack(side="left")
-        ttk.Entry(top, textvariable=self.info_search, width=28).pack(side="left", padx=6)
-        ttk.Label(top, text="Loại:").pack(side="left", padx=(10,2))
-        self.cbo_cat_info = ttk.Combobox(top, textvariable=self.cat_filter_info, width=24, state="readonly", values=self.cat_values)
-        self.cbo_cat_info.pack(side="left")
-        self.cbo_cat_info.bind("<<ComboboxSelected>>", lambda e: self.load_info())
-        btn_search = self._create_button_with_hover(
-            top, text="🔍 Tìm", command=self.load_info,
-            bg="#3498db", fg="white", hover_bg="#2980b9",
-            font=("Arial", 9, "bold"), relief="flat", padx=10, pady=5
+        self.parent = parent
+        self.current_user = current_user or {}
+        self.ctrl = ThuocController()
+        self.search_var = tk.StringVar()
+        self.cat_filter = tk.StringVar()
+        self.cat_values = []
+        self.cat_map = {}
+        self._build_ui()
+        self._load_categories()
+        self._load_data()
+
+    def _build_ui(self):
+
+        main = tk.Frame(self.parent, bg="#f6f7f9")
+        main.pack(fill="both", expand=True, padx=10, pady=10)
+
+        # Header
+        header = tk.Frame(main, bg="#3498db", height=40)
+        header.pack(fill="x", pady=(0, 2))
+        header.pack_propagate(False)
+        tk.Label(
+            header,
+            text="📊 Thông tin thuốc",
+            font=("Arial", 14, "bold"),
+            bg="#3498db",
+            fg="white",
+        ).pack(side="left", padx=10, pady=8)
+
+        # Search
+        search_card = tk.Frame(main, bg="white", relief="solid", borderwidth=1)
+        search_card.pack(fill="x", padx=2, pady=2)
+
+        top = tk.Frame(search_card, bg="white")
+        top.pack(fill="x", pady=6, padx=6)
+        ttk.Label(top, text="🔍 Tìm:", background="white").pack(side="left")
+        ttk.Entry(top, textvariable=self.search_var, width=24).pack(side="left", padx=4)
+
+        ttk.Label(top, text="Loại:", background="white").pack(side="left", padx=(8, 2))
+        self.cbo_cat = ttk.Combobox(
+            top, textvariable=self.cat_filter, width=20, state="readonly"
         )
-        btn_search.pack(side="left")
-        
-        # Action buttons
-        btns = tk.Frame(box)
-        btns.pack(fill="x", pady=(0,6))
+        self.cbo_cat.pack(side="left")
+        self.cbo_cat.bind("<<ComboboxSelected>>", lambda e: self._load_data())
+
+        tk.Button(
+            top,
+            text="Tìm",
+            command=self._load_data,
+            bg="#3498db",
+            fg="white",
+            relief="flat",
+        ).pack(side="left", padx=4)
+
+        # Actions
+        btns = tk.Frame(search_card, bg="white")
+        btns.pack(fill="x", pady=(0, 6), padx=6)
+
         if self._is_admin():
-            btn_add = self._create_button_with_hover(
-                btns, text="➕ Thêm", command=self._open_drug_add,
-                bg="#27ae60", fg="white", hover_bg="#229954",
-                font=("Arial", 9, "bold"), relief="flat", padx=10, pady=5
-            )
-            btn_add.pack(side="left")
-            
-            btn_edit = self._create_button_with_hover(
-                btns, text="✏️ Sửa", command=self._open_drug_edit,
-                bg="#3498db", fg="white", hover_bg="#2980b9",
-                font=("Arial", 9, "bold"), relief="flat", padx=10, pady=5
-            )
-            btn_edit.pack(side="left", padx=(6,0))
-            
-            btn_del = self._create_button_with_hover(
-                btns, text="🗑️ Xóa", command=self._delete_drug,
-                bg="#e74c3c", fg="white", hover_bg="#c0392b",
-                font=("Arial", 9, "bold"), relief="flat", padx=10, pady=5
-            )
-            btn_del.pack(side="left", padx=(6,0))
-        
-        btn_reload = self._create_button_with_hover(
-            btns, text="↻ Tải lại", command=self.load_info,
-            bg="#95a5a6", fg="white", hover_bg="#7f8c8d",
-            font=("Arial", 9, "bold"), relief="flat", padx=10, pady=5
-        )
-        btn_reload.pack(side="left", padx=(6,0))
-        
-        # Info table
-        cols = ("id","ten","loai","ncc","gia","sl","hsd")
-        self.tree_info = ttk.Treeview(box, columns=cols, show="headings")
-        for c, label, w, a in [("id","ID",60,"center"),("ten","Tên",220,"w"),("loai","Loại",150,"w"),("ncc","NCC",160,"w"),("gia","Giá",100,"e"),("sl","SL",80,"e"),("hsd","HSD",120,"w")]:
-            self.tree_info.heading(c, text=label)
-            self.tree_info.column(c, width=w, anchor=a)
-        try:
-            self.tree_info.tag_configure("expired", background="#ffecec")
-            self.tree_info.tag_configure("exp_soon", background="#fff7e6")
-        except Exception:
-            pass
-        self.tree_info.pack(fill="both", expand=True)
-        
-    def load_info(self):
-        """Load and display drug information"""
-        for i in getattr(self, "tree_info", []).get_children() if hasattr(self, "tree_info") else []:
-            self.tree_info.delete(i)
-        kw = self.info_search.get().strip().lower()
+            tk.Button(
+                btns,
+                text="➕ Thêm",
+                command=self._open_add,
+                bg="#27ae60",
+                fg="white",
+                relief="flat",
+            ).pack(side="left", padx=2)
+            tk.Button(
+                btns,
+                text="✏️ Sửa",
+                command=self._open_edit,
+                bg="#f39c12",
+                fg="white",
+                relief="flat",
+            ).pack(side="left", padx=2)
+            tk.Button(
+                btns,
+                text="🗑️ Xóa",
+                command=self._delete,
+                bg="#e74c3c",
+                fg="white",
+                relief="flat",
+            ).pack(side="left", padx=2)
+
+        tk.Button(
+            btns,
+            text="🔄 Tải lại",
+            command=self._load_data,
+            bg="#95a5a6",
+            fg="white",
+            relief="flat",
+        ).pack(side="left", padx=2)
+
+        # Data
+        data_card = tk.Frame(main, bg="#ecf0f1", relief="solid", borderwidth=1)
+        data_card.pack(fill="both", expand=True, padx=2, pady=2)
+
+        wrap = tk.Frame(data_card, bg="white")
+        wrap.pack(fill="both", expand=True, padx=4, pady=4)
+
+        cols = ("id", "ten", "loai", "ncc", "gia", "sl", "hsd")
+        self.tree = ttk.Treeview(wrap, columns=cols, show="headings")
+        for c, label, w, a in [
+            ("id", "ID", 60, "center"),
+            ("ten", "Tên", 220, "w"),
+            ("loai", "Loại", 150, "w"),
+            ("ncc", "NCC", 160, "w"),
+            ("gia", "Giá", 100, "e"),
+            ("sl", "SL", 80, "e"),
+            ("hsd", "HSD", 120, "w"),
+        ]:
+            self.tree.heading(c, text=label)
+            self.tree.column(c, width=w, anchor=a)
+
+        self.tree.tag_configure("expired", background="#ffecec")
+        self.tree.tag_configure("exp_soon", background="#fff7e6")
+
+        self.tree.pack(side="left", fill="both", expand=True)
+        scroll = ttk.Scrollbar(wrap, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+
+        # Add mouse wheel scrolling
+        def _on_mousewheel(event):
+            self.tree.yview_scroll(int(-1 * (event.delta / 120)), "units")
+
+        self.tree.bind("<MouseWheel>", _on_mousewheel)
+
+    def _is_admin(self):
+        return self.current_user.get("role", "").lower() == "admin"
+
+    def _load_categories(self):
+        cats = LoaiDuocPhamController().lay_tat_ca() or []
+        vals = [f"{c[0]} - {c[1]}" for c in cats]
+        self.cat_values = ["Tất cả"] + vals
+        self.cat_map = {v: int(v.split(" - ")[0]) for v in vals}
+        self.cat_map["Tất cả"] = None
+        self.cbo_cat["values"] = self.cat_values
+        self.cat_filter.set("Tất cả")
+
+    def _load_data(self):
+        for i in self.tree.get_children():
+            self.tree.delete(i)
+
+        kw = self.search_var.get().strip().lower()
+        sel = self.cat_filter.get()
+        cat_id = self.cat_map.get(sel)
+
         rows = self.ctrl.lay_tat_ca() or []
-        cat = LoaiDuocPhamController().lay_tat_ca() or []
-        sup = NhaCungCapController().lay_tat_ca() or []
-        cat_map = {c[0]: c[1] for c in cat}
-        sup_map = {s[0]: s[1] for s in sup}
-        sel = self.cat_filter_info.get().strip()
-        sel_id = self.cat_map.get(sel) if sel else None
+        # Maps for display
+        cats = {c[0]: c[1] for c in LoaiDuocPhamController().lay_tat_ca() or []}
+        sups = {s[0]: s[1] for s in NhaCungCapController().lay_tat_ca() or []}
+
         for r in rows:
-            rid = r[0]
-            ten = r[1]
-            if kw and kw not in (ten or "").lower():
+            if kw and kw not in (r["ten_thuoc"] or "").lower():
                 continue
-            if sel_id and r[2] != sel_id:
+            if cat_id and r["loai_duoc_pham_id"] != cat_id:
                 continue
-            loai = cat_map.get(r[2], "")
-            ncc = sup_map.get(r[3], "")
-            gia = float(r[8] or 0)
-            sl = int(r[12] or 0)
-            hsd = r[13] or ""
+
+            # Check expiry
+            hsd = r.get("han_su_dung")  # Default HSD
             tag = ()
-            try:
-                if hsd:
-                    d = datetime.strptime(str(hsd)[:10], "%Y-%m-%d")
+            if hsd:
+                try:
+                    d = datetime.strptime(str(hsd)[:10], "%Y-%m-%d").date()
                     today = datetime.today().date()
-                    if d.date() < today:
+                    if d < today:
                         tag = ("expired",)
-                    elif (d.date() - today).days <= 30:
+                    elif (d - today).days <= 30:
                         tag = ("exp_soon",)
-            except Exception:
-                tag = ()
-            self.tree_info.insert("", "end", values=(rid, ten, loai, ncc, f"{gia:,.0f}", sl, hsd), tags=tag)
-    
-    def _select_info_id(self):
-        sel = getattr(self, "tree_info", None).selection() if hasattr(self, "tree_info") else []
+                except:
+                    pass
+
+            self.tree.insert(
+                "",
+                "end",
+                values=(
+                    r["id"],
+                    r["ten_thuoc"],
+                    cats.get(r["loai_duoc_pham_id"], ""),
+                    sups.get(r["nha_cung_cap_id"], ""),
+                    f"{float(r['gia_ban'] or 0):,.0f}",
+                    int(r["so_luong"] or 0),
+                    hsd,
+                ),
+                tags=tag,
+            )
+
+    def _get_sel_id(self):
+        sel = self.tree.selection()
         if not sel:
             return None
-        return self.tree_info.item(sel[0])["values"][0]
-    
-    def _find_drug_by_id(self, did):
-        for r in self.ctrl.lay_tat_ca() or []:
-            if r[0] == did:
-                return r
-        return None
-    
-    def _open_drug_add(self):
+        return self.tree.item(sel[0])["values"][0]
+
+    def _open_add(self):
         if not self._is_admin():
-            messagebox.showwarning("Không có quyền", "Chỉ quản trị viên mới có thể thêm thuốc!")
+            messagebox.showwarning(
+                "Không có quyền", "Chỉ quản trị viên mới có thể thêm thuốc!"
+            )
             return
+        self._open_form()
+
+    def _open_edit(self):
+        if not self._is_admin():
+            messagebox.showwarning(
+                "Không có quyền", "Chỉ quản trị viên mới có thể sửa thuốc!"
+            )
+            return
+        did = self._get_sel_id()
+        if not did:
+            messagebox.showinfo("Thông báo", "Vui lòng chọn thuốc để sửa.")
+            return
+
+        rows = self.ctrl.lay_tat_ca() or []
+        record = None
+        for r in rows:
+            if r["id"] == did:
+                record = r
+                break
+        if not record:
+            messagebox.showerror("Lỗi", "Không tìm thấy bản ghi.")
+            return
+        self._open_form(record)
+
+    def _delete(self):
+        if not self._is_admin():
+            messagebox.showwarning(
+                "Không có quyền", "Chỉ quản trị viên mới có thể xóa thuốc!"
+            )
+            return
+        did = self._get_sel_id()
+        if not did:
+            messagebox.showinfo("Thông báo", "Vui lòng chọn thuốc để xóa.")
+            return
+        if messagebox.askyesno("Xác nhận", "Xóa thuốc này?"):
+            try:
+                self.ctrl.xoa(did)
+                self._load_data()
+                messagebox.showinfo("Thành công", "Đã xóa thuốc.")
+            except Exception as e:
+                messagebox.showerror("Lỗi", f"Không thể xóa: {e}")
+
+    def _open_form(self, record=None):
         win = tk.Toplevel(self.parent)
-        win.title("Thuốc")
-        frm = tk.Frame(win)
-        frm.pack(padx=10, pady=10)
-        labels = ["Tên", "Loại", "NCC", "Giá bán", "Số lượng", "HSD", "Hàm lượng", "Quy cách", "Hãng SX", "Giá quy đổi", "Đơn vị bán", "SL theo đơn vị", "Đơn vị cơ bản", "Giá bán/đv", "Mô tả"]
-        for i, lbl in enumerate(labels):
-            tk.Label(frm, text=lbl).grid(row=i, column=0, sticky="e", padx=4, pady=4)
-        e_name = ttk.Entry(frm, width=28)
+        win.title("Thông tin thuốc")
+        win.geometry("700x620")
+
+        # Load refs for comboboxes
         cats = LoaiDuocPhamController().lay_tat_ca() or []
         sups = NhaCungCapController().lay_tat_ca() or []
-        cbo_cat = ttk.Combobox(frm, state="readonly", values=[f"{c[0]} - {c[1]}" for c in cats], width=26)
-        cbo_sup = ttk.Combobox(frm, state="readonly", values=[f"{s[0]} - {s[1]}" for s in sups], width=26)
-        entries = [e_name, cbo_cat, cbo_sup] + [ttk.Entry(frm, width=28) for _ in range(12)]
-        for i, e in enumerate(entries):
-            e.grid(row=i, column=1, padx=4, pady=4)
-        def parse_pair(s):
+        cat_names = [c[1] for c in cats]
+        sup_names = [s[1] for s in sups]
+        cat_map = {c[1]: c[0] for c in cats}
+        sup_map = {s[1]: s[0] for s in sups}
+
+        # Helper to get name from ID
+        def get_name(mapping, target_id):
+            for name, mid in mapping.items():
+                if mid == target_id:
+                    return name
+            return ""
+
+        fields = [
+            ("Tên thuốc", tk.StringVar(value=record["ten_thuoc"] if record else "")),
+            (
+                "Loại",
+                tk.StringVar(
+                    value=(
+                        get_name(cat_map, record["loai_duoc_pham_id"]) if record else ""
+                    )
+                ),
+            ),
+            (
+                "Nhà cung cấp",
+                tk.StringVar(
+                    value=get_name(sup_map, record["nha_cung_cap_id"]) if record else ""
+                ),
+            ),
+            ("Hàm lượng", tk.StringVar(value=record["ham_luong"] if record else "")),
+            (
+                "Quy cách đóng gói",
+                tk.StringVar(value=record["quy_cach_dong_goi"] if record else ""),
+            ),
+            (
+                "Hãng sản xuất",
+                tk.StringVar(value=record["hang_san_xuat"] if record else ""),
+            ),
+            (
+                "Giá quy đổi",
+                tk.StringVar(value=str(record["gia_quy_doi"]) if record else ""),
+            ),
+            ("Giá bán", tk.StringVar(value=str(record["gia_ban"]) if record else "")),
+            ("Đơn vị bán", tk.StringVar(value=record["don_vi_ban"] if record else "")),
+            (
+                "Số lượng theo đơn vị",
+                tk.StringVar(
+                    value=str(record["so_luong_theo_don_vi"]) if record else ""
+                ),
+            ),
+            (
+                "Đơn vị cơ bản",
+                tk.StringVar(value=record["don_vi_co_ban"] if record else ""),
+            ),
+            (
+                "Số lượng tồn",
+                tk.StringVar(value=str(record["so_luong"]) if record else ""),
+            ),
+            (
+                "Hạn sử dụng",
+                tk.StringVar(value=record.get("han_su_dung", "") if record else ""),
+            ),
+            (
+                "Giá bán theo đơn vị",
+                tk.StringVar(
+                    value=str(record["gia_ban_theo_don_vi"]) if record else ""
+                ),
+            ),
+            ("Mô tả", tk.StringVar(value=record["mo_ta"] if record else "")),
+        ]
+
+        frame = tk.Frame(win)
+        frame.pack(fill="both", expand=True, padx=14, pady=10)
+
+        widgets = {}
+        for i, (label, var) in enumerate(fields):
+            row = tk.Frame(frame)
+            row.grid(row=i, column=0, sticky="ew", pady=4)
+            tk.Label(row, text=label + ": ", width=22, anchor="w").pack(side="left")
+
+            if label == "Loại":
+                cb = ttk.Combobox(
+                    row, textvariable=var, values=cat_names, state="readonly", width=35
+                )
+                cb.pack(side="left", fill="x", expand=True)
+                widgets[label] = cb
+            elif label == "Nhà cung cấp":
+                cb = ttk.Combobox(
+                    row, textvariable=var, values=sup_names, state="readonly", width=35
+                )
+                cb.pack(side="left", fill="x", expand=True)
+                widgets[label] = cb
+            elif label == "Hạn sử dụng":
+                de = DateEntry(
+                    row, textvariable=var, date_pattern="yyyy-mm-dd", width=32
+                )
+                de.pack(side="left", fill="x", expand=True)
+                widgets[label] = de
+            else:
+                ent = ttk.Entry(row, textvariable=var, width=38)
+                ent.pack(side="left", fill="x", expand=True)
+                widgets[label] = ent
+
+        def to_int(s, default=0):
             try:
-                return int(str(s).split(" - ")[0])
-            except Exception:
-                return None
-        def do_save():
-            name = entries[0].get().strip()
-            if not name:
-                messagebox.showwarning("Thông báo", "Nhập tên thuốc")
+                return int(float(s))
+            except:
+                return default
+
+        def to_float(s, default=0.0):
+            try:
+                return float(s)
+            except:
+                return default
+
+        def save():
+            data = {label: var.get().strip() for label, var in fields}
+            ten = data["Tên thuốc"]
+            loai_id = cat_map.get(data["Loại"])
+            ncc_id = sup_map.get(data["Nhà cung cấp"])
+
+            if not ten or not loai_id or not ncc_id:
+                messagebox.showwarning(
+                    "Thiếu dữ liệu", "Vui lòng nhập Tên thuốc, Loại và Nhà cung cấp."
+                )
                 return
-            loai_id = parse_pair(entries[1].get()) or 0
-            ncc_id = parse_pair(entries[2].get()) or 0
-            def fnum(x, dv=0.0):
-                try:
-                    return float(x)
-                except Exception:
-                    return dv
-            def inum(x, dv=0):
-                try:
-                    return int(float(x))
-                except Exception:
-                    return dv
-            args = [
-                name, loai_id, ncc_id,
-                entries[6].get().strip(), entries[7].get().strip(), entries[8].get().strip(),
-                fnum(entries[9].get().strip()), fnum(entries[3].get().strip()),
-                entries[10].get().strip(), inum(entries[11].get().strip()),
-                entries[12].get().strip(), inum(entries[4].get().strip()),
-                entries[5].get().strip(), fnum(entries[13].get().strip()),
-                entries[14].get().strip()
-            ]
-            self.ctrl.them(*args)
-            self.load_info()
-            win.destroy()
-        ttk.Button(frm, text="Lưu", command=do_save).grid(row=15, column=0, columnspan=2, pady=6)
-    
-    def _open_drug_edit(self):
-        if not self._is_admin():
-            messagebox.showwarning("Không có quyền", "Chỉ quản trị viên mới có thể sửa thuốc!")
-            return
-        did = self._select_info_id()
-        if not did:
-            messagebox.showinfo("Thông báo", "Chọn thuốc để sửa")
-            return
-        rec = self._find_drug_by_id(did)
-        if not rec:
-            return
-        win = tk.Toplevel(self.parent)
-        win.title("Thuốc")
-        frm = tk.Frame(win)
-        frm.pack(padx=10, pady=10)
-        labels = ["Tên", "Loại", "NCC", "Giá bán", "Số lượng", "HSD", "Hàm lượng", "Quy cách", "Hãng SX", "Giá quy đổi", "Đơn vị bán", "SL theo đơn vị", "Đơn vị cơ bản", "Giá bán/đv", "Mô tả"]
-        for i, lbl in enumerate(labels):
-            tk.Label(frm, text=lbl).grid(row=i, column=0, sticky="e", padx=4, pady=4)
-        e_name = ttk.Entry(frm, width=28)
-        cats = LoaiDuocPhamController().lay_tat_ca() or []
-        sups = NhaCungCapController().lay_tat_ca() or []
-        cbo_cat = ttk.Combobox(frm, state="readonly", values=[f"{c[0]} - {c[1]}" for c in cats], width=26)
-        cbo_sup = ttk.Combobox(frm, state="readonly", values=[f"{s[0]} - {s[1]}" for s in sups], width=26)
-        entries = [e_name, cbo_cat, cbo_sup] + [ttk.Entry(frm, width=28) for _ in range(12)]
-        for i, e in enumerate(entries):
-            e.grid(row=i, column=1, padx=4, pady=4)
-        entries[0].insert(0, rec[1] or "")
-        try:
-            entries[1].set(next((f"{c[0]} - {c[1]}" for c in cats if c[0]==rec[2]), ""))
-        except Exception:
-            pass
-        try:
-            entries[2].set(next((f"{s[0]} - {s[1]}" for s in sups if s[0]==rec[3]), ""))
-        except Exception:
-            pass
-        entries[3].insert(0, str(rec[8] or ""))
-        entries[4].insert(0, str(rec[12] or ""))
-        entries[5].insert(0, rec[13] or "")
-        entries[6].insert(0, rec[4] or "")
-        entries[7].insert(0, rec[5] or "")
-        entries[8].insert(0, rec[6] or "")
-        entries[9].insert(0, str(rec[7] or ""))
-        entries[10].insert(0, rec[9] or "")
-        entries[11].insert(0, str(rec[10] or ""))
-        entries[12].insert(0, rec[11] or "")
-        entries[13].insert(0, str(rec[14] or ""))
-        entries[14].insert(0, (rec[15] if len(rec)>15 else ""))
-        def parse_pair(s):
+
+            # Validate numbers
             try:
-                return int(str(s).split(" - ")[0])
-            except Exception:
-                return None
-        def do_update():
-            loai_id = parse_pair(entries[1].get()) or 0
-            ncc_id = parse_pair(entries[2].get()) or 0
-            def fnum(x, dv=0.0):
-                try:
-                    return float(x)
-                except Exception:
-                    return dv
-            def inum(x, dv=0):
-                try:
-                    return int(float(x))
-                except Exception:
-                    return dv
-            args = [
-                entries[0].get().strip(), loai_id, ncc_id,
-                entries[6].get().strip(), entries[7].get().strip(), entries[8].get().strip(),
-                fnum(entries[9].get().strip()), fnum(entries[3].get().strip()),
-                entries[10].get().strip(), inum(entries[11].get().strip()),
-                entries[12].get().strip(), inum(entries[4].get().strip()),
-                entries[5].get().strip(), fnum(entries[13].get().strip()),
-                entries[14].get().strip()
-            ]
-            self.ctrl.cap_nhat(did, *args)
-            self.load_info()
-            win.destroy()
-        ttk.Button(frm, text="Cập nhật", command=do_update).grid(row=15, column=0, columnspan=2, pady=6)
-    
-    def _delete_drug(self):
-        if not self._is_admin():
-            messagebox.showwarning("Không có quyền", "Chỉ quản trị viên mới có thể xóa thuốc!")
-            return
-        did = self._select_info_id()
-        if not did:
-            messagebox.showinfo("Thông báo", "Chọn thuốc để xóa")
-            return
-        if not messagebox.askyesno("Xác nhận", "Xóa thuốc này?"):
-            return
-        self.ctrl.xoa(did)
-        self.load_info()
+                gia_qd = float(data["Giá quy đổi"] or 0)
+                gia_ban = float(data["Giá bán"] or 0)
+                sl_dv = int(float(data["Số lượng theo đơn vị"] or 0))
+                sl_ton = int(float(data["Số lượng tồn"] or 0))
+                gia_ban_dv = float(data["Giá bán theo đơn vị"] or 0)
+
+                if (
+                    gia_qd < 0
+                    or gia_ban < 0
+                    or sl_dv < 0
+                    or sl_ton < 0
+                    or gia_ban_dv < 0
+                ):
+                    messagebox.showwarning(
+                        "Lỗi định dạng", "Giá và số lượng không được âm."
+                    )
+                    return
+            except ValueError:
+                messagebox.showwarning(
+                    "Lỗi định dạng", "Vui lòng nhập số hợp lệ cho Giá và Số lượng."
+                )
+                return
+
+            values = (
+                ten,
+                loai_id,
+                ncc_id,
+                data["Hàm lượng"],
+                data["Quy cách đóng gói"],
+                data["Hãng sản xuất"],
+                gia_qd,
+                gia_ban,
+                data["Đơn vị bán"],
+                sl_dv,
+                data["Đơn vị cơ bản"],
+                sl_ton,
+                data["Hạn sử dụng"],
+                gia_ban_dv,
+                data["Mô tả"],
+            )
+
+            try:
+                if record:
+                    self.ctrl.cap_nhat(record["id"], *values)
+                else:
+                    self.ctrl.them(*values)
+                self._load_data()
+                win.destroy()
+                messagebox.showinfo("Thành công", "Đã lưu thông tin thuốc.")
+            except Exception as e:
+                messagebox.showerror("Lỗi", f"Không thể lưu: {e}")
+
+        ttk.Button(win, text="Lưu", command=save).pack(pady=10)

@@ -121,8 +121,13 @@ class RegisterView:
         if not username or not password:
             messagebox.showwarning("Cảnh báo", "Vui lòng nhập đầy đủ thông tin!")
             return
+            
+        if len(password) < 6:
+            messagebox.showwarning("Cảnh báo", "Mật khẩu phải có ít nhất 6 ký tự!")
+            return
 
-        if self.controller.register_user(username, password, role):
+        from services.auth_service import AuthService
+        if AuthService.register(username, password, role):
             messagebox.showinfo("Thành công", "Đăng ký thành công!")
             self.root.destroy()
             self.controller.open_login_view()

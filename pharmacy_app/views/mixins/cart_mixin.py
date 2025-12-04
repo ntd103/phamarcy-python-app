@@ -1,5 +1,6 @@
 """Mixin for cart operations"""
 from tkinter import messagebox
+from services.sales_service import SalesService
 
 
 class CartMixin:
@@ -16,32 +17,36 @@ class CartMixin:
         except Exception:
             qty = 1
         
-        if qty <= 0:
-            messagebox.showwarning("Dữ liệu không hợp lệ", "Số lượng phải > 0.")
-            return
-        
         # Get product record
         record = self._get_product_by_id(pid)
         if not record:
             messagebox.showerror("Lỗi", "Không tìm thấy thuốc.")
             return
         
-        available = int(record[12] or 0)
-        if qty > available:
-            messagebox.showwarning("Không đủ tồn", f"Tồn kho hiện tại: {available}")
-            return
+        # Use dictionary keys instead of indices
+        available = int(record['so_luong'] or 0)
+        price = float(record['gia_ban'] or 0)
+        ten_thuoc = record['ten_thuoc']
         
-        price = float(record[8] or 0)
-        
-        # Add or update cart item
+        # Calculate total requested quantity
+        current_qty = 0
         item = self.cart.get(pid)
         if item:
-            if item["qty"] + qty > available:
-                messagebox.showwarning("Không đủ tồn", f"Tồn kho hiện tại: {available}")
-                return
+            current_qty = item["qty"]
+            
+        total_qty = current_qty + qty
+        
+        # Validate stock using service
+        is_valid, error_msg = SalesService.check_stock_availability(total_qty, available, ten_thuoc)
+        if not is_valid:
+            messagebox.showwarning("Không đủ tồn", error_msg)
+            return
+            
+        # Add or update cart item
+        if item:
             item["qty"] += qty
         else:
-            self.cart[pid] = {"ten": record[1], "qty": qty, "price": price}
+            self.cart[pid] = {"ten": ten_thuoc, "qty": qty, "price": price}
         
         self._refresh_cart()
     
@@ -65,33 +70,43 @@ class CartMixin:
         self._recalc_total(subtotal)
     
     def _recalc_total(self, subtotal=None):
-        """Recalculate total with discount and tax"""
+        """Recalculate total with discount and tax using SalesService"""
         try:
-            if subtotal is None:
-                subtotal = sum(it["qty"] * it["price"] for it in self.cart.values())
+            # Get cart items
+            cart_items = [(k, v["ten"], v["qty"], v["price"]) for k, v in self.cart.items()]
             
-            disc = float(self.discount_var.get().strip() or 0)
-            tax = float(self.tax_var.get().strip() or 0)
-            disc = max(0, disc)
-            tax = max(0, tax)
-        except Exception:
-            disc, tax = 0.0, 0.0
-        
-        discount_amt = subtotal * disc / 100.0
-        taxable = max(0.0, subtotal - discount_amt)
-        tax_amt = taxable * tax / 100.0
-        grand_total = max(0.0, taxable + tax_amt)
-        
-        self.total_var.set(f"{grand_total:,.0f}")
-        
-        # Calculate change
-        try:
-            cash = float(self.cash_var.get().strip() or 0)
-        except Exception:
-            cash = 0.0
-        
-        change = max(0.0, cash - grand_total)
-        self.change_var.set(f"{change:,.0f}")
+            # Get discount and tax
+            try:
+                disc = float(self.discount_var.get().strip() or 0)
+                tax = float(self.tax_var.get().strip() or 0)
+                disc = max(0, disc)
+                tax = max(0, tax)
+            except Exception:
+                disc, tax = 0.0, 0.0
+            
+            # Calculate totals using service
+            totals = SalesService.calculate_cart_totals(
+                cart_items=cart_items,
+                discount_percent=disc,
+                tax_percent=tax,
+                points_discount=0.0
+            )
+            
+            grand_total = totals['grand_total']
+            self.total_var.set(f"{grand_total:,.0f}")
+            
+            # Calculate change
+            try:
+                cash = float(self.cash_var.get().strip() or 0)
+            except Exception:
+                cash = 0.0
+            
+            change = SalesService.calculate_change(cash, grand_total)
+            self.change_var.set(f"{change:,.0f}")
+        except Exception as e:
+            print(f"Error in _recalc_total: {e}")
+            self.total_var.set("0")
+            self.change_var.set("0")
     
     def _remove_selected(self):
         """Remove selected item from cart"""
@@ -125,12 +140,16 @@ class CartMixin:
         if pid in self.cart:
             record = self._get_product_by_id(pid)
             if record:
-                available = int(record[12] or 0)
-                if self.cart[pid]["qty"] < available:
-                    self.cart[pid]["qty"] += 1
+                available = int(record['so_luong'] or 0)
+                new_qty = self.cart[pid]["qty"] + 1
+                
+                # Validate stock using service
+                is_valid, error_msg = SalesService.check_stock_availability(new_qty, available, record['ten_thuoc'])
+                if is_valid:
+                    self.cart[pid]["qty"] = new_qty
                     self._refresh_cart()
                 else:
-                    messagebox.showwarning("Không đủ tồn", f"Tồn kho hiện tại: {available}")
+                    messagebox.showwarning("Không đủ tồn", error_msg)
     
     def _dec_qty(self):
         """Decrement quantity of selected cart item"""

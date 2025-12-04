@@ -211,14 +211,16 @@ class PatientView(BaseTableView):
         style.map("Treeview", background=[("selected", "#3498db")], foreground=[("selected", "white")])
         
         # Create treeview
-        cols = ("id", "name", "dob", "gender", "phone", "address")
+        cols = ("id", "name", "dob", "gender", "phone", "address", "points")
         column_configs = [
             ("id", "ID", 50, "center"),
             ("name", "Họ tên", 180, "w"),
             ("dob", "Ngày sinh", 100, "w"),
             ("gender", "Giới tính", 80, "center"),
             ("phone", "Điện thoại", 120, "w"),
+            ("phone", "Điện thoại", 120, "w"),
             ("address", "Địa chỉ", 250, "w"),
+            ("points", "Điểm", 60, "center"),
         ]
         
         self.tree = self._create_treeview(body, cols, column_configs)
@@ -247,9 +249,19 @@ class PatientView(BaseTableView):
         keyword = self.search_var.get().strip().lower()
         
         for r in rows:
-            if keyword and keyword not in (r[1] or "").lower():
+            if keyword and keyword not in (r['ten_benh_nhan'] or "").lower():
                 continue
-            self.tree.insert("", "end", values=r)
+            # Extract values in order for Treeview
+            values = (
+                r['id'], 
+                r['ten_benh_nhan'], 
+                r['ngay_sinh'], 
+                r['gioi_tinh'], 
+                r['so_dien_thoai'], 
+                r['dia_chi'], 
+                r['diem_tich_luy']
+            )
+            self.tree.insert("", "end", values=values)
     
     def _open_edit(self):
         """Open edit mode"""
@@ -289,6 +301,20 @@ class PatientView(BaseTableView):
         if not name:
             self._show_warning("Vui lòng nhập họ tên.")
             return
+            
+        phone = self.phone_var.get().strip()
+        if phone and not phone.isdigit():
+            self._show_warning("Số điện thoại phải là số!")
+            return
+            
+        dob = self.dob_var.get().strip()
+        if dob:
+            try:
+                from datetime import datetime
+                datetime.strptime(dob, "%Y-%m-%d")
+            except ValueError:
+                self._show_warning("Ngày sinh không hợp lệ (YYYY-MM-DD)!")
+                return
         
         try:
             if self.current_id:

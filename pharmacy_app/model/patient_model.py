@@ -8,26 +8,31 @@ class PatientModel:
 
     def them(self, name, dob, gender, phone, address):
         self.cursor.execute(
-            "INSERT INTO Patients (name, dob, gender, phone, address) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO BenhNhan (ten_benh_nhan, ngay_sinh, gioi_tinh, so_dien_thoai, dia_chi) VALUES (?, ?, ?, ?, ?)",
             (name, dob, gender, phone, address)
         )
         self.conn.commit()
 
     def lay_tat_ca(self):
-        self.cursor.execute("SELECT id, name, dob, gender, phone, address FROM Patients")
+        self.cursor.execute("SELECT id, ten_benh_nhan, ngay_sinh, gioi_tinh, so_dien_thoai, dia_chi, diem_tich_luy FROM BenhNhan")
         return self.cursor.fetchall()
 
     def cap_nhat(self, id, name, dob, gender, phone, address):
         self.cursor.execute(
-            "UPDATE Patients SET name=?, dob=?, gender=?, phone=?, address=? WHERE id=?",
+            "UPDATE BenhNhan SET ten_benh_nhan=?, ngay_sinh=?, gioi_tinh=?, so_dien_thoai=?, dia_chi=? WHERE id=?",
             (name, dob, gender, phone, address, id)
         )
         self.conn.commit()
 
     def xoa(self, id):
-        self.cursor.execute("DELETE FROM Patients WHERE id=?", (id,))
+        self.cursor.execute("DELETE FROM BenhNhan WHERE id=?", (id,))
         self.conn.commit()
 
     def tim_kiem_theo_ten(self, keyword):
-        self.cursor.execute("SELECT id, name, dob, gender, phone, address FROM Patients WHERE name LIKE ?", (f"%{keyword}%",))
+        self.cursor.execute("SELECT id, ten_benh_nhan, ngay_sinh, gioi_tinh, so_dien_thoai, dia_chi, diem_tich_luy FROM BenhNhan WHERE ten_benh_nhan LIKE ?", (f"%{keyword}%",))
         return self.cursor.fetchall()
+
+    def update_points(self, id, points_change):
+        """Cập nhật điểm tích lũy: + thêm hoặc - bớt"""
+        self.cursor.execute("UPDATE BenhNhan SET diem_tich_luy = diem_tich_luy + ? WHERE id = ?", (points_change, id))
+        self.conn.commit()

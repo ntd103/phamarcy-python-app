@@ -39,14 +39,14 @@ class AccountView(BaseTableView):
         self._create_header("👤 Quản lý Tài khoản", bg_color="#2c3e50", show_user=False)
         
         subtitle = tk.Frame(self.parent, bg="#2c3e50")
-        subtitle.pack(fill="x", padx=30, pady=(0, 5))
+        subtitle.pack(fill="x", pady=(0, 5))
         tk.Label(
             subtitle,
             text="Quản lý người dùng, vai trò và liên kết nhân viên",
             font=("Segoe UI", 10),
             bg="#2c3e50",
             fg="#bdc3c7",
-        ).pack(anchor="w")
+        ).pack(anchor="w", padx=30)
         
         self._build_toolbar()
         self._build_table()
@@ -174,7 +174,7 @@ class AccountView(BaseTableView):
         try:
             emps = self.emp_controller.lay_tat_ca() or []
             for e in emps:
-                self.emp_map[e[0]] = e[1]
+                self.emp_map[e['id']] = e['ten']
         except Exception:
             pass
     
@@ -236,6 +236,9 @@ class AccountView(BaseTableView):
                 return
             if p1 != p2:
                 self._show_warning("Xác nhận mật khẩu không khớp!")
+                return
+            if len(p1) < 6:
+                self._show_warning("Mật khẩu phải có ít nhất 6 ký tự!")
                 return
             
             if self.user_controller.register(uname, p1, role=role_var.get()):
@@ -313,6 +316,9 @@ class AccountView(BaseTableView):
             if p1 != p2:
                 self._show_warning("Xác nhận mật khẩu không khớp!")
                 return
+            if len(p1) < 6:
+                self._show_warning("Mật khẩu phải có ít nhất 6 ký tự!")
+                return
             
             try:
                 self.user_controller.change_password(self.selected_user_id, p1)
@@ -338,7 +344,7 @@ class AccountView(BaseTableView):
         tk.Label(win, text="Chọn nhân viên", font=("Arial", 12, "bold")).pack(pady=20)
         
         emps = self.emp_controller.lay_tat_ca() or []
-        emp_list = [f"{e[0]} - {e[1]}" for e in emps]
+        emp_list = [f"{e['id']} - {e['ten']}" for e in emps]
         emp_var = tk.StringVar()
         ttk.Combobox(win, textvariable=emp_var, values=emp_list, state="readonly",
                     width=30, font=("Arial", 10)).pack(pady=10)

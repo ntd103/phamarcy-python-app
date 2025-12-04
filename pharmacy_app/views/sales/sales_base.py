@@ -42,8 +42,8 @@ class SalesBase(BaseView):
         """Get current stock for product ID"""
         try:
             for r in self.ctrl.lay_tat_ca() or []:
-                if r[0] == pid:
-                    return int(r[12] or 0)
+                if r['id'] == pid:
+                    return int(r['so_luong'] or 0)
         except Exception:
             pass
         return 0
@@ -73,10 +73,15 @@ class SalesBase(BaseView):
             rows = []
         vals = []
         mapping = {}
+        points_map = {}
         for r in rows:
-            pid, name = r[0], r[1]
+            # r: id, name, dob, gender, phone, address, points
+            pid, name = r['id'], r['ten_benh_nhan']
+            points = r['diem_tich_luy'] if 'diem_tich_luy' in r else 0
             label = f"{pid} - {name}"
             vals.append(label)
             mapping[label] = pid
+            points_map[pid] = points
         self.patient_values = vals
         self.patient_map = mapping
+        self.patient_points_map = points_map

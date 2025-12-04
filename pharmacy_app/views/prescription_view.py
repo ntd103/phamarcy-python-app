@@ -4,276 +4,430 @@ from controller.prescription_controller import PrescriptionController
 from controller.patient_controller import PatientController
 from controller.thuoc_controller import ThuocController
 
+
 class PrescriptionView:
     def __init__(self, parent):
         self.parent = parent
         self.rx = PrescriptionController()
         self.pat = PatientController()
         self.drug = ThuocController()
+        self.local_items = []
         self._build_ui()
-        self._load_patients()
         self._load_rx_list()
 
     def _build_ui(self):
+        # Main container
         container = tk.Frame(self.parent, bg="#ecf0f1")
-        container.pack(fill="both", expand=True)
+        container.pack(fill="both", expand=True, padx=20, pady=20)
 
-        # Left: create/edit prescription
-        left = tk.Frame(container, bg="#ecf0f1")
-        left.pack(side="left", fill="both", expand=True, padx=20, pady=20)
-        
-        # Form header
-        form_header = tk.Frame(left, bg="#2c3e50", height=50)
-        form_header.pack(fill="x", pady=(0,10))
-        form_header.pack_propagate(False)
-        tk.Label(form_header, text="Tạo đơn thuốc", font=("Segoe UI", 14, "bold"), 
-                bg="#2c3e50", fg="white").pack(anchor="w", padx=15, pady=10)
+        # Header Title
+        header = tk.Frame(container, bg="#2c3e50", height=60)
+        header.pack(fill="x", pady=(0, 20))
+        header.pack_propagate(False)
+        tk.Label(
+            header,
+            text="QUẢN LÝ ĐƠN THUỐC",
+            font=("Segoe UI", 18, "bold"),
+            bg="#2c3e50",
+            fg="white",
+        ).pack(side="left", padx=20)
 
-        # Form container with white background
-        form_container = tk.Frame(left, bg="white", relief="solid", bd=1)
-        form_container.pack(fill="x", pady=(0,15))
-        
-        form = tk.Frame(form_container, bg="white")
-        form.pack(fill="both", padx=15, pady=15)
+        # Toolbar
+        toolbar = tk.Frame(container, bg="#ecf0f1")
+        toolbar.pack(fill="x", pady=(0, 15))
 
-        self.patient_var = tk.StringVar()
-        self.doctor_var = tk.StringVar()
-        self.diagnosis_var = tk.StringVar()
-        self.note_var = tk.StringVar()
+        self._create_button(
+            toolbar, "➕ Tạo đơn mới", self._open_create_dialog, "#27ae60", width=18
+        ).pack(side="left")
 
-        # Sử dụng grid layout để align đều
-        labels = ["Bệnh nhân:", "Bác sĩ:", "Chẩn đoán:", "Ghi chú:"]
-        
-        style = ttk.Style()
-        style.configure("Custom.TCombobox", padding=5)
-        style.configure("Custom.TEntry", padding=5)
-        
-        # Row 0: Bệnh nhân
-        tk.Label(form, text="Bệnh nhân:", bg="white", font=("Segoe UI", 10), anchor="w").grid(row=0, column=0, sticky="w", pady=8, padx=(0,10))
-        self.cb_patient = ttk.Combobox(form, textvariable=self.patient_var, state="readonly", 
-                                      style="Custom.TCombobox", font=("Segoe UI", 10))
-        self.cb_patient.grid(row=0, column=1, sticky="ew", pady=8)
-        
-        # Row 1: Bác sĩ
-        tk.Label(form, text="Bác sĩ:", bg="white", font=("Segoe UI", 10), anchor="w").grid(row=1, column=0, sticky="w", pady=8, padx=(0,10))
-        ttk.Entry(form, textvariable=self.doctor_var, font=("Segoe UI", 10)).grid(row=1, column=1, sticky="ew", pady=8)
-        
-        # Row 2: Chẩn đoán
-        tk.Label(form, text="Chẩn đoán:", bg="white", font=("Segoe UI", 10), anchor="w").grid(row=2, column=0, sticky="w", pady=8, padx=(0,10))
-        ttk.Entry(form, textvariable=self.diagnosis_var, font=("Segoe UI", 10)).grid(row=2, column=1, sticky="ew", pady=8)
-        
-        # Row 3: Ghi chú
-        tk.Label(form, text="Ghi chú:", bg="white", font=("Segoe UI", 10), anchor="w").grid(row=3, column=0, sticky="w", pady=8, padx=(0,10))
-        ttk.Entry(form, textvariable=self.note_var, font=("Segoe UI", 10)).grid(row=3, column=1, sticky="ew", pady=8)
-        
-        # Cấu hình grid để column 1 expand
-        form.grid_columnconfigure(1, weight=1)
+        # Main Content: List + Details
+        content = tk.Frame(container, bg="#ecf0f1")
+        content.pack(fill="both", expand=True)
 
-        # Items adding area with modern styling
-        items_header = tk.Frame(left, bg="#34495e", height=40)
-        items_header.pack(fill="x", pady=(0,0))
-        items_header.pack_propagate(False)
-        tk.Label(items_header, text="Thêm thuốc vào đơn", font=("Segoe UI", 12, "bold"), 
-                bg="#34495e", fg="white").pack(anchor="w", padx=15, pady=8)
-        
-        items = tk.Frame(left, bg="white", relief="solid", bd=1)
-        items.pack(fill="both", expand=True)
+        # List Prescriptions
+        list_frame = tk.Frame(content, bg="white", relief="solid", bd=1)
+        list_frame.pack(side="left", fill="both", expand=True, padx=(0, 10))
 
-        top = tk.Frame(items, bg="white")
-        top.pack(fill="x", pady=10, padx=15)
-        self.search_var = tk.StringVar()
-        tk.Label(top, text="Tìm thuốc:", bg="white", font=("Segoe UI", 10)).pack(side="left")
-        search_entry = ttk.Entry(top, textvariable=self.search_var, width=28, font=("Segoe UI", 10))
-        search_entry.pack(side="left", padx=8)
-        self._create_button(top, "🔍 Tìm", self._load_drugs, "#3498db").pack(side="left")
+        tk.Label(
+            list_frame,
+            text="Danh sách đơn thuốc",
+            font=("Segoe UI", 12, "bold"),
+            bg="#3498db",
+            fg="white",
+            pady=10,
+        ).pack(fill="x")
 
-        cols = ("id","ten","gia","sl")
-        drug_frame = tk.Frame(items, bg="white")
-        drug_frame.pack(fill="x", padx=15, pady=(0,10))
-        self.tree_drug = ttk.Treeview(drug_frame, columns=cols, show="headings", height=6)
-        for c, label, w, a in [("id","ID",60,"center"),("ten","Tên",220,"w"),("gia","Giá",90,"e"),("sl","SL",70,"e")]:
-            self.tree_drug.heading(c, text=label)
-            self.tree_drug.column(c, width=w, anchor=a)
-        drug_scroll = ttk.Scrollbar(drug_frame, orient="vertical", command=self.tree_drug.yview)
-        self.tree_drug.configure(yscrollcommand=drug_scroll.set)
-        self.tree_drug.pack(side="left", fill="both", expand=True)
-        drug_scroll.pack(side="right", fill="y")
-
-        edit = tk.Frame(items, bg="white")
-        edit.pack(fill="x", pady=(0,10), padx=15)
-        self.dosage_var = tk.StringVar()
-        self.qty_var = tk.StringVar(value="1")
-        tk.Label(edit, text="Liều dùng:", bg="white", font=("Segoe UI", 10)).pack(side="left")
-        ttk.Entry(edit, textvariable=self.dosage_var, width=18, font=("Segoe UI", 10)).pack(side="left", padx=8)
-        tk.Label(edit, text="Số lượng:", bg="white", font=("Segoe UI", 10)).pack(side="left", padx=(10,0))
-        ttk.Entry(edit, textvariable=self.qty_var, width=8, font=("Segoe UI", 10)).pack(side="left", padx=8)
-        self._create_button(edit, "➕ Thêm dòng", self._add_item_local, "#27ae60").pack(side="left")
-
-        cols2 = ("drug_id","ten","dosage","qty")
-        items_frame = tk.Frame(items, bg="white")
-        items_frame.pack(fill="both", expand=True, padx=15, pady=(0,15))
-        self.tree_items = ttk.Treeview(items_frame, columns=cols2, show="headings", height=6)
-        for c, label, w, a in [("drug_id","ID",60,"center"),("ten","Tên",220,"w"),("dosage","Liều",120,"w"),("qty","SL",60,"e")]:
-            self.tree_items.heading(c, text=label)
-            self.tree_items.column(c, width=w, anchor=a)
-        items_scroll = ttk.Scrollbar(items_frame, orient="vertical", command=self.tree_items.yview)
-        self.tree_items.configure(yscrollcommand=items_scroll.set)
-        self.tree_items.pack(side="left", fill="both", expand=True)
-        items_scroll.pack(side="right", fill="y")
-
-        actions = tk.Frame(left, bg="#ecf0f1")
-        actions.pack(fill="x", pady=(10,0))
-        self._create_button(actions, "✅ Tạo đơn", self._create_rx, "#27ae60", width=12).pack(side="left", padx=(0,8))
-        self._create_button(actions, "🗑 Xóa dòng", self._remove_item_local, "#e74c3c", width=12).pack(side="left", padx=(0,8))
-        self._create_button(actions, "🗑 Xóa danh sách", self._clear_items_local, "#c0392b", width=15).pack(side="left")
-
-        # Right: list prescriptions + items
-        right = tk.Frame(container, bg="#ecf0f1")
-        right.pack(side="left", fill="both", expand=True, padx=(0,20), pady=20)
-        
-        # List header
-        list_header = tk.Frame(right, bg="#2c3e50", height=50)
-        list_header.pack(fill="x", pady=(0,10))
-        list_header.pack_propagate(False)
-        tk.Label(list_header, text="Danh sách đơn thuốc", font=("Segoe UI", 14, "bold"), 
-                bg="#2c3e50", fg="white").pack(anchor="w", padx=15, pady=10)
-
-        # Prescription list container
-        rx_container = tk.Frame(right, bg="white", relief="solid", bd=1)
-        rx_container.pack(fill="x", pady=(0,15))
-        
-        cols3 = ("id","patient","doctor","diag","created")
-        rx_frame = tk.Frame(rx_container, bg="white")
-        rx_frame.pack(fill="x", padx=10, pady=10)
-        self.tree_rx = ttk.Treeview(rx_frame, columns=cols3, show="headings", height=8)
-        for c, label, w, a in [("id","ID",60,"center"),("patient","Bệnh nhân",180,"w"),("doctor","Bác sĩ",120,"w"),("diag","Chẩn đoán",200,"w"),("created","Ngày tạo",120,"w")]:
+        cols3 = ("id", "patient", "doctor", "diag", "created")
+        self.tree_rx = ttk.Treeview(list_frame, columns=cols3, show="headings")
+        for c, label, w, a in [
+            ("id", "ID", 60, "center"),
+            ("patient", "Bệnh nhân", 150, "w"),
+            ("doctor", "Bác sĩ", 100, "w"),
+            ("diag", "Chẩn đoán", 150, "w"),
+            ("created", "Ngày tạo", 120, "w"),
+        ]:
             self.tree_rx.heading(c, text=label)
             self.tree_rx.column(c, width=w, anchor=a)
-        rx_scroll = ttk.Scrollbar(rx_frame, orient="vertical", command=self.tree_rx.yview)
+        rx_scroll = ttk.Scrollbar(
+            list_frame, orient="vertical", command=self.tree_rx.yview
+        )
         self.tree_rx.configure(yscrollcommand=rx_scroll.set)
         self.tree_rx.pack(side="left", fill="both", expand=True)
         rx_scroll.pack(side="right", fill="y")
 
-        rx_actions = tk.Frame(right, bg="#ecf0f1")
-        rx_actions.pack(fill="x", pady=(0,15))
-        self._create_button(rx_actions, "👁 Xem chi tiết", self._load_items_of_selected, "#3498db", width=15).pack(side="left", padx=(0,8))
-        self._create_button(rx_actions, "🗑 Xóa đơn", self._delete_rx, "#e74c3c", width=12).pack(side="left")
+        # Add mouse wheel scrolling
+        def _on_rx_mousewheel(event):
+            self.tree_rx.yview_scroll(int(-1 * (event.delta / 120)), "units")
 
-        # Items detail container
-        detail_header = tk.Frame(right, bg="#34495e", height=40)
-        detail_header.pack(fill="x", pady=(0,0))
-        detail_header.pack_propagate(False)
-        tk.Label(detail_header, text="Chi tiết đơn thuốc", font=("Segoe UI", 12, "bold"), 
-                bg="#34495e", fg="white").pack(anchor="w", padx=15, pady=8)
-        
-        detail_container = tk.Frame(right, bg="white", relief="solid", bd=1)
-        detail_container.pack(fill="both", expand=True)
-        
-        cols4 = ("id","ten","dosage","qty")
-        detail_frame = tk.Frame(detail_container, bg="white")
-        detail_frame.pack(fill="both", expand=True, padx=10, pady=10)
-        self.tree_rx_items = ttk.Treeview(detail_frame, columns=cols4, show="headings")
-        for c, label, w, a in [("id","ID",60,"center"),("ten","Thuốc",200,"w"),("dosage","Liều",150,"w"),("qty","SL",80,"e")]:
+        self.tree_rx.bind("<MouseWheel>", _on_rx_mousewheel)
+        self.tree_rx.bind(
+            "<<TreeviewSelect>>", lambda e: self._load_items_of_selected()
+        )
+
+        # Details Panel
+        detail_frame = tk.Frame(content, bg="white", relief="solid", bd=1, width=450)
+        detail_frame.pack(side="right", fill="y", padx=(10, 0))
+        detail_frame.pack_propagate(False)
+
+        tk.Label(
+            detail_frame,
+            text="Chi tiết đơn thuốc",
+            font=("Segoe UI", 12, "bold"),
+            bg="#2980b9",
+            fg="white",
+            pady=10,
+        ).pack(fill="x")
+
+        # Container for Treeview to ensure proper layout below label
+        tree_container = tk.Frame(detail_frame, bg="white")
+        tree_container.pack(fill="both", expand=True)
+
+        cols4 = ("id", "ten", "dosage", "qty")
+        self.tree_rx_items = ttk.Treeview(
+            tree_container, columns=cols4, show="headings"
+        )
+        for c, label, w, a in [
+            ("id", "ID", 50, "center"),
+            ("ten", "Thuốc", 180, "w"),
+            ("dosage", "Liều", 100, "w"),
+            ("qty", "SL", 60, "e"),
+        ]:
             self.tree_rx_items.heading(c, text=label)
             self.tree_rx_items.column(c, width=w, anchor=a)
-        detail_scroll = ttk.Scrollbar(detail_frame, orient="vertical", command=self.tree_rx_items.yview)
+        detail_scroll = ttk.Scrollbar(
+            tree_container, orient="vertical", command=self.tree_rx_items.yview
+        )
         self.tree_rx_items.configure(yscrollcommand=detail_scroll.set)
         self.tree_rx_items.pack(side="left", fill="both", expand=True)
         detail_scroll.pack(side="right", fill="y")
 
-        self.local_items = []  # tạm thời trước khi tạo đơn
+        # Add mouse wheel scrolling
+        def _on_detail_mousewheel(event):
+            self.tree_rx_items.yview_scroll(int(-1 * (event.delta / 120)), "units")
 
-    def _create_button(self, parent, text, command, color, width=None):
-        """Tạo button với hover effect"""
+        self.tree_rx_items.bind("<MouseWheel>", _on_detail_mousewheel)
+
+        # Actions for selected prescription
+        actions = tk.Frame(detail_frame, bg="white", pady=10)
+        actions.pack(fill="x")
+        self._create_button(actions, "🗑 Xóa đơn này", self._delete_rx, "#e74c3c").pack(
+            anchor="center"
+        )
+
+    def _open_create_dialog(self):
+        self.create_window = tk.Toplevel(self.parent)
+        self.create_window.title("Tạo đơn thuốc mới")
+        self.create_window.geometry("900x650")
+        # Removed zoomed state for smaller window
+        self.create_window.resizable(True, True)
+
+        self.local_items = []
+
+        # Variables
+        self.patient_var = tk.StringVar()
+        self.doctor_var = tk.StringVar()
+        self.diagnosis_var = tk.StringVar()
+        self.note_var = tk.StringVar()
+        self.search_var = tk.StringVar()
+        self.dosage_var = tk.StringVar()
+        self.qty_var = tk.StringVar(value="1")
+
+        # Layout: Top (Form) + Bottom (Drugs & Items)
+        main_frame = tk.Frame(self.create_window, bg="#ecf0f1", padx=20, pady=20)
+        main_frame.pack(fill="both", expand=True)
+
+        # 1. Form Section
+        form_frame = tk.LabelFrame(
+            main_frame,
+            text="Thông tin chung",
+            bg="white",
+            font=("Segoe UI", 10, "bold"),
+        )
+        form_frame.pack(fill="x", pady=(0, 15), ipady=5)
+
+        f_grid = tk.Frame(form_frame, bg="white")
+        f_grid.pack(fill="x", padx=10, pady=5)
+
+        tk.Label(f_grid, text="Bệnh nhân:", bg="white").grid(
+            row=0, column=0, sticky="w", padx=5, pady=5
+        )
+        self.cb_patient = ttk.Combobox(
+            f_grid, textvariable=self.patient_var, state="readonly", width=30
+        )
+        self.cb_patient.grid(row=0, column=1, sticky="w", padx=5, pady=5)
+
+        tk.Label(f_grid, text="Bác sĩ:", bg="white").grid(
+            row=0, column=2, sticky="w", padx=5, pady=5
+        )
+        ttk.Entry(f_grid, textvariable=self.doctor_var, width=30).grid(
+            row=0, column=3, sticky="w", padx=5, pady=5
+        )
+
+        tk.Label(f_grid, text="Chẩn đoán:", bg="white").grid(
+            row=1, column=0, sticky="w", padx=5, pady=5
+        )
+        ttk.Entry(f_grid, textvariable=self.diagnosis_var, width=80).grid(
+            row=1, column=1, columnspan=3, sticky="ew", padx=5, pady=5
+        )
+
+        tk.Label(f_grid, text="Ghi chú:", bg="white").grid(
+            row=2, column=0, sticky="w", padx=5, pady=5
+        )
+        ttk.Entry(f_grid, textvariable=self.note_var, width=80).grid(
+            row=2, column=1, columnspan=3, sticky="ew", padx=5, pady=5
+        )
+
+        # Bottom: Confirm Action - Pack BEFORE content to ensure visibility
+        bottom = tk.Frame(main_frame, bg="#ecf0f1", pady=15)
+        bottom.pack(side="bottom", fill="x")
+        self._create_button(
+            bottom,
+            "✅ XÁC NHẬN TẠO ĐƠN",
+            self._create_rx,
+            "#2980b9",
+            width=20,
+            font_size=10,
+            pady=5,
+        ).pack(side="right")
+
+        # 2. Drugs & Items Section (Side by Side)
+        content_frame = tk.Frame(main_frame, bg="#ecf0f1")
+        content_frame.pack(fill="both", expand=True)
+
+        # Left: Drug Search
+        left = tk.LabelFrame(
+            content_frame,
+            text="Danh mục thuốc",
+            bg="white",
+            font=("Segoe UI", 10, "bold"),
+        )
+        left.pack(side="left", fill="both", expand=True, padx=(0, 10))
+
+        # Search Box (Top)
+        search_box = tk.Frame(left, bg="white")
+        search_box.pack(side="top", fill="x", padx=5, pady=5)
+        ttk.Entry(search_box, textvariable=self.search_var).pack(
+            side="left", fill="x", expand=True
+        )
+        self._create_button(
+            search_box, "Tìm", self._load_drugs, "#3498db", width=8, font_size=9
+        ).pack(side="left", padx=5)
+
+        # Add Box (Bottom) - Pack FIRST to ensure space
+        add_box = tk.Frame(left, bg="white", pady=5)
+        add_box.pack(side="bottom", fill="x", padx=5, pady=(0, 5))
+        tk.Label(add_box, text="Liều:", bg="white").pack(side="left")
+        ttk.Entry(add_box, textvariable=self.dosage_var, width=15).pack(
+            side="left", padx=5
+        )
+        tk.Label(add_box, text="SL:", bg="white").pack(side="left")
+        ttk.Entry(add_box, textvariable=self.qty_var, width=5).pack(side="left", padx=5)
+        self._create_button(
+            add_box, "⬇ Thêm", self._add_item_local, "#27ae60", font_size=9, pady=5
+        ).pack(side="left", padx=10)
+
+        # Tree Drug (Fill Rest)
+        drug_frame = tk.Frame(left, bg="white")
+        drug_frame.pack(side="left", fill="both", expand=True, padx=5, pady=5)
+
+        cols = ("id", "ten", "gia", "sl")
+        self.tree_drug = ttk.Treeview(drug_frame, columns=cols, show="headings")
+        for c, label, w in [
+            ("id", "ID", 50),
+            ("ten", "Tên thuốc", 200),
+            ("gia", "Giá", 80),
+            ("sl", "SL", 50),
+        ]:
+            self.tree_drug.heading(c, text=label)
+            self.tree_drug.column(c, width=w)
+        self.tree_drug.pack(side="left", fill="both", expand=True)
+
+        drug_scroll = ttk.Scrollbar(
+            drug_frame, orient="vertical", command=self.tree_drug.yview
+        )
+        self.tree_drug.configure(yscrollcommand=drug_scroll.set)
+        drug_scroll.pack(side="right", fill="y")
+
+        def _on_drug_mousewheel(event):
+            self.tree_drug.yview_scroll(int(-1 * (event.delta / 120)), "units")
+
+        self.tree_drug.bind("<MouseWheel>", _on_drug_mousewheel)
+        self.tree_drug.bind("<Double-1>", lambda e: self._add_item_local())
+
+        # Right: Selected Items
+        right = tk.LabelFrame(
+            content_frame,
+            text="Thuốc đã chọn",
+            bg="white",
+            font=("Segoe UI", 10, "bold"),
+        )
+        right.pack(side="right", fill="both", expand=True)
+
+        # Button Box (Bottom) - Pack FIRST
+        btn_box = tk.Frame(right, bg="white", pady=5)
+        btn_box.pack(side="bottom", fill="x", padx=5, pady=(0, 5))
+        self._create_button(
+            btn_box,
+            "❌ Xóa dòng",
+            self._remove_item_local,
+            "#e74c3c",
+            width=8,
+            font_size=9,
+            pady=5,
+        ).pack(side="left")
+        self._create_button(
+            btn_box,
+            "🗑 Xóa hết",
+            self._clear_items_local,
+            "#c0392b",
+            width=8,
+            font_size=9,
+            pady=5,
+        ).pack(side="left", padx=10)
+
+        # Tree Items (Fill Rest)
+        items_frame = tk.Frame(right, bg="white")
+        items_frame.pack(side="left", fill="both", expand=True, padx=5, pady=5)
+
+        cols2 = ("drug_id", "ten", "dosage", "qty")
+        self.tree_items = ttk.Treeview(items_frame, columns=cols2, show="headings")
+        for c, label, w in [
+            ("drug_id", "ID", 50),
+            ("ten", "Tên thuốc", 200),
+            ("dosage", "Liều", 100),
+            ("qty", "SL", 50),
+        ]:
+            self.tree_items.heading(c, text=label)
+            self.tree_items.column(c, width=w)
+        self.tree_items.pack(side="left", fill="both", expand=True)
+
+        items_scroll = ttk.Scrollbar(
+            items_frame, orient="vertical", command=self.tree_items.yview
+        )
+        self.tree_items.configure(yscrollcommand=items_scroll.set)
+        items_scroll.pack(side="right", fill="y")
+
+        def _on_items_mousewheel(event):
+            self.tree_items.yview_scroll(int(-1 * (event.delta / 120)), "units")
+
+        self.tree_items.bind("<MouseWheel>", _on_items_mousewheel)
+
+        # Load initial data
+        self._load_patients()
+        self._load_drugs()
+
+    def _create_button(
+        self, parent, text, command, color, width=None, font_size=9, pady=5
+    ):
         btn = tk.Button(
-            parent, text=text, command=command,
-            bg=color, fg="white", font=("Segoe UI", 10, "bold"),
-            relief="flat", cursor="hand2", bd=0, padx=15, pady=8
+            parent,
+            text=text,
+            command=command,
+            bg=color,
+            fg="white",
+            font=("Segoe UI", font_size, "bold"),
+            relief="flat",
+            cursor="hand2",
+            padx=10,
+            pady=pady,
         )
         if width:
             btn.config(width=width)
-        
-        # Hover effect
-        def on_enter(e):
-            btn.config(bg=self._darken_color(color))
-        def on_leave(e):
-            btn.config(bg=color)
-        
-        btn.bind("<Enter>", on_enter)
-        btn.bind("<Leave>", on_leave)
         return btn
-    
-    def _darken_color(self, hex_color):
-        """Làm tối màu cho hover effect"""
-        hex_color = hex_color.lstrip('#')
-        r, g, b = int(hex_color[0:2], 16), int(hex_color[2:4], 16), int(hex_color[4:6], 16)
-        r, g, b = max(0, r-30), max(0, g-30), max(0, b-30)
-        return f'#{r:02x}{g:02x}{b:02x}'
 
     def _load_patients(self):
         rows = self.pat.lay_tat_ca() or []
-        names = [f"{r[0]} - {r[1]}" for r in rows]
-        self.cb_patient["values"] = names
-        if names:
-            self.cb_patient.current(0)
+        names = [f"{r['id']} - {r['ten_benh_nhan']}" for r in rows]
+        if hasattr(self, "cb_patient"):
+            self.cb_patient["values"] = names
+            if names:
+                self.cb_patient.current(0)
 
     def _load_drugs(self):
         for i in self.tree_drug.get_children():
             self.tree_drug.delete(i)
         keyword = self.search_var.get().strip().lower()
         for r in self.drug.lay_tat_ca() or []:
-            rid, ten, gia, sl = r[0], r[1], int(float(r[8] or 0)), int(r[12] or 0)
-            # Chỉ hiển thị thuốc còn hạn (sl > 0 từ batch còn hạn)
-            if sl <= 0:
+            if int(r["so_luong"] or 0) <= 0:
                 continue
-            if keyword and keyword not in (ten or "").lower():
+            if keyword and keyword not in (r["ten_thuoc"] or "").lower():
                 continue
-            self.tree_drug.insert("", "end", values=(rid, ten, f"{gia:,}", sl))
+            self.tree_drug.insert(
+                "",
+                "end",
+                values=(
+                    r["id"],
+                    r["ten_thuoc"],
+                    f"{int(r['gia_ban']):,}",
+                    r["so_luong"],
+                ),
+            )
 
     def _add_item_local(self):
         sel = self.tree_drug.selection()
         if not sel:
-            messagebox.showinfo("Thông báo", "Chọn thuốc cần thêm.")
             return
         values = self.tree_drug.item(sel[0])["values"]
-        drug_id, ten, gia_str, sl_available = values[0], values[1], values[2], values[3]
-        
+        drug_id, ten, sl_avail = int(values[0]), values[1], int(values[3])
         try:
             qty = int(float(self.qty_var.get().strip() or "1"))
-        except Exception:
+        except:
             qty = 1
-        if qty <= 0:
-            messagebox.showwarning("Lỗi dữ liệu", "Số lượng phải > 0.")
-            return
-        
-        # Kiểm tra tồn kho còn hạn
-        if sl_available <= 0:
-            messagebox.showerror("Hết hàng", 
-                f"Thuốc '{ten}' hiện KHÔNG CÒN hàng có hạn sử dụng hợp lệ.\n\n"
-                "Không thể thêm vào đơn thuốc.")
-            return
-        
-        if qty > sl_available:
-            messagebox.showwarning("Không đủ hàng", 
-                f"Thuốc '{ten}' chỉ còn {sl_available} đơn vị có hạn sử dụng hợp lệ.\n\n"
-                f"Bạn đang yêu cầu {qty} đơn vị.")
-            return
-        
-        dosage = self.dosage_var.get().strip()
-        self.local_items.append((drug_id, ten, dosage, qty))
-        self._refresh_local_items()
+        # Check if item already exists
+        found_idx = -1
+        for i, item in enumerate(self.local_items):
+            if item[0] == drug_id:
+                found_idx = i
+                break
 
-    def _remove_item_local(self):
-        sel = self.tree_items.selection()
-        if not sel:
-            return
-        idx = self.tree_items.index(sel[0])
-        if 0 <= idx < len(self.local_items):
-            self.local_items.pop(idx)
-            self._refresh_local_items()
+        if found_idx != -1:
+            # Update existing item
+            old_item = self.local_items[found_idx]
+            new_total_qty = old_item[3] + qty
 
-    def _clear_items_local(self):
-        self.local_items.clear()
+            if new_total_qty > sl_avail:
+                messagebox.showwarning(
+                    "Lỗi",
+                    f"Tổng số lượng ({new_total_qty}) vượt quá tồn kho ({sl_avail}).",
+                )
+                return
+
+            # Update tuple (immutable, so create new)
+            self.local_items[found_idx] = (
+                drug_id,
+                ten,
+                self.dosage_var.get().strip() or old_item[2],
+                new_total_qty,
+            )
+        else:
+            # Add new item
+            if qty > sl_avail:
+                messagebox.showwarning(
+                    "Lỗi", "Số lượng không hợp lệ hoặc không đủ hàng."
+                )
+                return
+            self.local_items.append((drug_id, ten, self.dosage_var.get().strip(), qty))
+
         self._refresh_local_items()
 
     def _refresh_local_items(self):
@@ -282,65 +436,80 @@ class PrescriptionView:
         for d in self.local_items:
             self.tree_items.insert("", "end", values=d)
 
-    def _parse_patient_id(self):
-        val = self.patient_var.get().strip()
-        if not val or "-" not in val:
-            return None
-        try:
-            return int(val.split("-", 1)[0].strip())
-        except Exception:
-            return None
+    def _remove_item_local(self):
+        sel = self.tree_items.selection()
+        if sel:
+            idx = self.tree_items.index(sel[0])
+            self.local_items.pop(idx)
+            self._refresh_local_items()
+
+    def _clear_items_local(self):
+        self.local_items.clear()
+        self._refresh_local_items()
 
     def _create_rx(self):
-        patient_id = self._parse_patient_id()
-        if not patient_id:
-            messagebox.showwarning("Thiếu dữ liệu", "Vui lòng chọn bệnh nhân.")
+        val = self.patient_var.get().strip()
+        if not val or "-" not in val:
+            messagebox.showwarning("Thiếu dữ liệu", "Chọn bệnh nhân.")
             return
         if not self.local_items:
-            messagebox.showwarning("Thiếu dữ liệu", "Vui lòng thêm ít nhất 1 dòng thuốc.")
+            messagebox.showwarning("Thiếu dữ liệu", "Chưa có thuốc nào.")
             return
-        rx_id = self.rx.tao_don(patient_id, self.doctor_var.get().strip(), self.diagnosis_var.get().strip(), self.note_var.get().strip())
+
+        pid = int(val.split("-")[0])
         try:
-            for (drug_id, _ten, dosage, qty) in self.local_items:
-                self.rx.them_dong(rx_id, drug_id, dosage, qty, "")
-            messagebox.showinfo("Thành công", f"Đã tạo đơn #{rx_id}")
-            self.local_items.clear()
-            self._refresh_local_items()
+            rid = self.rx.tao_don(
+                pid,
+                self.doctor_var.get(),
+                self.diagnosis_var.get(),
+                self.note_var.get(),
+            )
+            for item in self.local_items:
+                self.rx.them_dong(rid, item[0], item[2], item[3], "")
+
+            messagebox.showinfo("Thành công", "Đã tạo đơn thuốc!")
+            self.create_window.destroy()
             self._load_rx_list()
         except Exception as e:
-            messagebox.showerror("Lỗi", f"Không thể tạo đơn: {e}")
+            messagebox.showerror("Lỗi", str(e))
 
     def _load_rx_list(self):
         for i in self.tree_rx.get_children():
             self.tree_rx.delete(i)
         for r in self.rx.danh_sach() or []:
-            # r: id, patient_name, doctor, diagnosis, note, created_at
-            self.tree_rx.insert("", "end", values=(r[0], r[1], r[2], r[3], r[5]))
-
-    def _get_selected_rx_id(self):
-        sel = self.tree_rx.selection()
-        if not sel:
-            messagebox.showinfo("Thông báo", "Chọn đơn thuốc.")
-            return None
-        return self.tree_rx.item(sel[0])["values"][0]
+            self.tree_rx.insert(
+                "",
+                "end",
+                values=(
+                    r["id"],
+                    r["patient_name"],
+                    r["bac_si"],
+                    r["chan_doan"],
+                    r["ngay_tao"],
+                ),
+            )
 
     def _load_items_of_selected(self):
-        rx_id = self._get_selected_rx_id()
-        if not rx_id:
+        sel = self.tree_rx.selection()
+        if not sel:
             return
+        rid = self.tree_rx.item(sel[0])["values"][0]
         for i in self.tree_rx_items.get_children():
             self.tree_rx_items.delete(i)
-        for it in self.rx.danh_sach_dong(rx_id) or []:
-            # it: id, drug_id, ten_thuoc, dosage, quantity, instruction
-            self.tree_rx_items.insert("", "end", values=(it[0], it[2], it[3], it[4]))
+        for it in self.rx.danh_sach_dong(rid) or []:
+            self.tree_rx_items.insert(
+                "",
+                "end",
+                values=(it["id"], it["ten_thuoc"], it["lieu_luong"], it["so_luong"]),
+            )
 
     def _delete_rx(self):
-        rx_id = self._get_selected_rx_id()
-        if not rx_id:
+        sel = self.tree_rx.selection()
+        if not sel:
             return
-        if not messagebox.askyesno("Xác nhận", f"Xóa đơn #{rx_id}?"):
-            return
-        self.rx.xoa_don(rx_id)
-        self._load_rx_list()
-        for i in self.tree_rx_items.get_children():
-            self.tree_rx_items.delete(i)
+        rid = self.tree_rx.item(sel[0])["values"][0]
+        if messagebox.askyesno("Xác nhận", "Xóa đơn này?"):
+            self.rx.xoa_don(rid)
+            self._load_rx_list()
+            for i in self.tree_rx_items.get_children():
+                self.tree_rx_items.delete(i)

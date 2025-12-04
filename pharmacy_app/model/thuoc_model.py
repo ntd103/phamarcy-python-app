@@ -15,10 +15,15 @@ class ThuocModel:
         self.cursor.execute(query, (ten, loai_id, ncc_id, ham_luong, quy_cach, hang_sx, gia_quy_doi, gia_ban, don_vi_ban,
                                     so_luong_dv, don_vi_cb, so_luong, han_sd, gia_ban_dv, mo_ta))
         self.conn.commit()
+        return self.cursor.lastrowid
 
     def lay_tat_ca(self):
         self.cursor.execute("SELECT * FROM Thuoc")
         return self.cursor.fetchall()
+
+    def lay_chi_tiet(self, id):
+        self.cursor.execute("SELECT * FROM Thuoc WHERE id=?", (id,))
+        return self.cursor.fetchone()
 
     def cap_nhat(self, id, *args):
         query = '''
@@ -35,18 +40,14 @@ class ThuocModel:
         self.conn.commit()
 
     def get_available_drugs_for_chatbot(self):
-        """Lấy danh sách thuốc còn hạn và có tồn kho cho chatbot"""
+        """Lấy danh sách thuốc còn hạn và có tồn kho cho chatbot (Sử dụng View)"""
         try:
+            # Sử dụng vw_drugs_with_stock đã có sẵn logic tính tồn kho và join bảng
             query = """
-                SELECT t.id, t.ten_thuoc, l.ten_loai_thuoc, 
-                       t.ham_luong, t.gia_ban, t.mo_ta,
-                       COALESCE(SUM(CASE WHEN b.expiry_date >= date('now') THEN b.quantity ELSE 0 END), 0) as sl_con_han
-                FROM Thuoc t
-                LEFT JOIN LoaiDuocPham l ON t.loai_duoc_pham_id = l.id
-                LEFT JOIN DrugBatches b ON t.id = b.drug_id
-                GROUP BY t.id
-                HAVING sl_con_han > 0
-                ORDER BY t.ten_thuoc
+                SELECT id, name, category_name, strength, selling_price, description, total_stock
+                FROM vw_drugs_with_stock
+                WHERE total_stock > 0
+                ORDER BY name
             """
             self.cursor.execute(query)
             return self.cursor.fetchall()
@@ -55,17 +56,25 @@ class ThuocModel:
             return []
     
     def get_earliest_expiry_date(self, drug_id):
-        """Lấy hạn sử dụng sớm nhất của thuốc (chỉ lô còn hạn)"""
+        """Lấy hạn sử dụng sớm nhất (ưu tiên lô, nếu không có lô thì lấy từ bảng Thuoc)"""
         try:
-            self.cursor.execute("""
-                SELECT MIN(expiry_date)
-                FROM DrugBatches
-                WHERE drug_id = ? AND expiry_date >= date('now')
-                ORDER BY expiry_date
-                LIMIT 1
-            """, (drug_id,))
+            # 1. Thử lấy từ View (đã tính toán earliest_expiry cho thuốc có lô)
+            self.cursor.execute("SELECT earliest_expiry FROM vw_drugs_with_stock WHERE id = ?", (drug_id,))
             result = self.cursor.fetchone()
-            return result[0] if result and result[0] else None
+            if result and result[0]:
+                return result[0]
+            
+            # 2. Nếu View trả về NULL (do không có lô hoặc lô hết hạn), kiểm tra legacy
+            # Logic cũ:
+            self.cursor.execute("SELECT COUNT(*) FROM LoThuoc WHERE thuoc_id = ?", (drug_id,))
+            count = self.cursor.fetchone()[0]
+            
+            if count == 0:
+                self.cursor.execute("SELECT han_su_dung FROM Thuoc WHERE id = ?", (drug_id,))
+                res = self.cursor.fetchone()
+                return res[0] if res else None
+                
+            return None
         except Exception as e:
             print(f"Lỗi khi lấy hạn sử dụng: {e}")
             return None
@@ -73,6 +82,7 @@ class ThuocModel:
     def get_drug_statistics(self):
         """Lấy thống kê tổng số thuốc và số lượng"""
         try:
+            # Có thể dùng View hoặc query trực tiếp bảng Thuoc (nhanh hơn cho count)
             self.cursor.execute("""
                 SELECT COUNT(*), COALESCE(SUM(so_luong), 0)
                 FROM Thuoc
@@ -84,16 +94,44 @@ class ThuocModel:
             return (0, 0)
     
     def get_expiring_drugs_count(self, days=90):
-        """Đếm số thuốc sắp hết hạn trong N ngày"""
+        """Đếm số thuốc sắp hết hạn trong N ngày (Sử dụng View)"""
         try:
+            # Sử dụng vw_expiring_batches
             self.cursor.execute("""
                 SELECT COUNT(DISTINCT drug_id)
-                FROM DrugBatches
-                WHERE expiry_date >= date('now')
-                  AND expiry_date <= date('now', '+' || ? || ' days')
+                FROM vw_expiring_batches
+                WHERE days_until_expiry <= ?
             """, (days,))
             result = self.cursor.fetchone()
             return result[0] if result else 0
         except Exception as e:
             print(f"Lỗi khi đếm thuốc sắp hết hạn: {e}")
+            return 0
+
+    def tru_so_luong_legacy(self, drug_id, quantity):
+        """Trừ số lượng trực tiếp từ bảng Thuoc (cho dữ liệu cũ)"""
+        try:
+            self.cursor.execute("""
+                UPDATE Thuoc
+                SET so_luong = so_luong - ?
+                WHERE id = ? AND so_luong >= ?
+            """, (quantity, drug_id, quantity))
+            self.conn.commit()
+            return self.cursor.rowcount > 0
+        except Exception as e:
+            print(f"Lỗi khi trừ số lượng legacy: {e}")
+            return False
+
+    def xoa_legacy_het_han(self):
+        """Đặt số lượng về 0 cho các thuốc legacy đã hết hạn"""
+        try:
+            self.cursor.execute("""
+                UPDATE Thuoc
+                SET so_luong = 0
+                WHERE han_su_dung < date('now') AND so_luong > 0
+            """)
+            self.conn.commit()
+            return self.cursor.rowcount
+        except Exception as e:
+            print(f"Lỗi khi xóa legacy hết hạn: {e}")
             return 0

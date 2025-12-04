@@ -136,14 +136,14 @@ class EmployeeView(BaseTableView):
         try:
             employees = self.controller.lay_tat_ca() or []
             for emp in employees:
-                # emp: (id, name, position, phone, email, address, salary, ...)
-                eid = emp[0]
-                name = emp[1] if len(emp) > 1 else ""
-                position = emp[7] if len(emp) > 7 else ""  # chuc_vu
-                phone = emp[5] if len(emp) > 5 else ""     # so_dien_thoai
-                email = emp[6] if len(emp) > 6 else ""     # email
-                address = emp[4] if len(emp) > 4 else ""   # dia_chi
-                salary = f"{float(emp[8]):,.0f}" if len(emp) > 8 and emp[8] else "0"  # luong
+                # emp is now a dict
+                eid = emp['id']
+                name = emp['ten'] or ""
+                position = emp['chuc_vu'] or ""
+                phone = emp['so_dien_thoai'] or ""
+                email = emp['email'] or ""
+                address = emp['dia_chi'] or ""
+                salary = f"{float(emp['luong']):,.0f}" if emp['luong'] else "0"
                 
                 self.tree.insert("", "end", values=(eid, name, position, phone, email, address, salary))
         except Exception as e:
@@ -157,20 +157,20 @@ class EmployeeView(BaseTableView):
         try:
             employees = self.controller.lay_tat_ca() or []
             for emp in employees:
-                eid = emp[0]
-                name = (emp[1] if len(emp) > 1 else "").lower()
-                position = (emp[7] if len(emp) > 7 else "").lower()  # chuc_vu at index 7
-                phone = (emp[5] if len(emp) > 5 else "").lower()     # so_dien_thoai at index 5
+                eid = emp['id']
+                name = (emp['ten'] or "").lower()
+                position = (emp['chuc_vu'] or "").lower()
+                phone = (emp['so_dien_thoai'] or "").lower()
                 
                 if keyword and keyword not in name and keyword not in position and keyword not in phone:
                     continue
                 
-                display_name = emp[1] if len(emp) > 1 else ""
-                display_pos = emp[7] if len(emp) > 7 else ""   # chuc_vu
-                display_phone = emp[5] if len(emp) > 5 else ""  # so_dien_thoai
-                display_email = emp[6] if len(emp) > 6 else ""  # email
-                display_addr = emp[4] if len(emp) > 4 else ""   # dia_chi
-                display_salary = f"{float(emp[8]):,.0f}" if len(emp) > 8 and emp[8] else "0"  # luong
+                display_name = emp['ten'] or ""
+                display_pos = emp['chuc_vu'] or ""
+                display_phone = emp['so_dien_thoai'] or ""
+                display_email = emp['email'] or ""
+                display_addr = emp['dia_chi'] or ""
+                display_salary = f"{float(emp['luong']):,.0f}" if emp['luong'] else "0"
                 
                 self.tree.insert("", "end", values=(eid, display_name, display_pos, 
                                                    display_phone, display_email, display_addr, display_salary))
@@ -230,17 +230,32 @@ class EmployeeView(BaseTableView):
                 self._show_warning("Vui lòng nhập họ tên!")
                 return
             
+            # Validate inputs
             try:
                 salary = float(vars_dict["salary"].get().strip() or 0)
-            except:
-                salary = 0
+                if salary < 0:
+                    self._show_warning("Lương không được âm!")
+                    return
+            except ValueError:
+                self._show_warning("Lương phải là số!")
+                return
+            
+            phone = vars_dict["phone"].get().strip()
+            if phone and not phone.isdigit():
+                self._show_warning("Số điện thoại phải là số!")
+                return
+                
+            email = vars_dict["email"].get().strip()
+            if email and "@" not in email:
+                self._show_warning("Email không hợp lệ!")
+                return
             
             try:
                 self.controller.them(
                     name,
                     vars_dict["position"].get().strip(),
-                    vars_dict["phone"].get().strip(),
-                    vars_dict["email"].get().strip(),
+                    phone,
+                    email,
                     vars_dict["address"].get().strip(),
                     salary
                 )
@@ -269,7 +284,7 @@ class EmployeeView(BaseTableView):
             employees = self.controller.lay_tat_ca() or []
             emp_data = None
             for emp in employees:
-                if emp[0] == self.selected_employee_id:
+                if emp['id'] == self.selected_employee_id:
                     emp_data = emp
                     break
             
@@ -297,12 +312,12 @@ class EmployeeView(BaseTableView):
         
         vars_dict = {}
         fields = [
-            ("Họ tên:", "name", emp_data[1] if len(emp_data) > 1 else ""),
-            ("Chức vụ:", "position", emp_data[2] if len(emp_data) > 2 else ""),
-            ("Điện thoại:", "phone", emp_data[3] if len(emp_data) > 3 else ""),
-            ("Email:", "email", emp_data[4] if len(emp_data) > 4 else ""),
-            ("Địa chỉ:", "address", emp_data[5] if len(emp_data) > 5 else ""),
-            ("Lương:", "salary", str(emp_data[6]) if len(emp_data) > 6 else "0"),
+            ("Họ tên:", "name", emp_data['ten'] or ""),
+            ("Chức vụ:", "position", emp_data['chuc_vu'] or ""),
+            ("Điện thoại:", "phone", emp_data['so_dien_thoai'] or ""),
+            ("Email:", "email", emp_data['email'] or ""),
+            ("Địa chỉ:", "address", emp_data['dia_chi'] or ""),
+            ("Lương:", "salary", str(emp_data['luong']) if emp_data['luong'] else "0"),
         ]
         
         for label_txt, key, default_val in fields:
